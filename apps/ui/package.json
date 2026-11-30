@@ -1,0 +1,35 @@
+{
+  "name": "indusense-ui",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.3",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "nuxt dev --host 0.0.0.0 --port 3000",
+    "build": "nuxt build",
+    "preview": "nuxt preview",
+    "typecheck": "nuxt typecheck",
+    "test:documentation": "node --experimental-strip-types --test tests/project-documents.test.ts tests/project-markdown.test.ts",
+    "test:warehouse": "node --experimental-strip-types --test tests/warehouse-cycle.test.ts tests/monitor-layout.test.ts",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@fontsource/public-sans": "^5.3.0",
+    "@iconify-json/lucide": "1.2.160",
+    "@nuxt/ui": "4.13.1",
+    "markdown-it": "^14.3.3",
+    "nuxt": "4.7.0",
+    "tailwindcss": "4.3.5",
+    "three": "^0.187.0",
+    "vue": "^3.5.46"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^24.19.4",
+    "@types/three": "^0.187.0",
+    "typescript": "^5.9.0",
+    "vue-tsc": "^3.1.0"
+  }
+}

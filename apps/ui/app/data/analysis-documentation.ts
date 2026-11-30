@@ -1,0 +1,207 @@
+export type AnalysisStage = 'bronze-silver' | 'silver-gold'
+export type AnalysisAvailability = 'bronze' | 'silver' | 'complement'
+
+export interface AnalysisMethodDocumentation {
+  id: string
+  title: string
+  availability: AnalysisAvailability
+  stages: AnalysisStage[]
+  definition: string
+  explanation: string
+  useCase: string
+  benefit: string
+  parameters: string
+  limitations: string
+  timing: string
+  reference?: { label: string; url: string }
+}
+
+// Les fiches Bronze suivent bronze_assessment.py et silver_analysis.py ;
+// les compléments sont des pistes documentaires, sans exécution dans cette page.
+export const analysisMethods: AnalysisMethodDocumentation[] = [
+  {
+    id: 'statistiques-descriptives', title: 'Statistiques descriptives', availability: 'bronze', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Un résumé du volume et de la distribution des données : nombre de lignes, minimum, maximum, moyenne, médiane et quartiles.',
+    explanation: 'La moyenne décrit le centre arithmétique ; la médiane partage les observations en deux moitiés. Q1 et Q3 délimitent les 50 % centraux. Le profil numérique utilise les valeurs typées numériques finies, hors NULL.',
+    useCase: 'Comparer la moyenne et la médiane de la température d’une machine, puis examiner un maximum incompatible avec sa plage de fonctionnement.',
+    benefit: 'Comprendre rapidement les ordres de grandeur, l’asymétrie et les différences entre colonnes avant de choisir un détecteur.',
+    parameters: 'Automatique en Bronze. Le profil fournit min, max, mean, q1, median et q3 ; les compteurs de lignes couvrent toute la table.',
+    limitations: 'Un résumé global peut masquer plusieurs régimes de production. Une moyenne seule ne décrit ni la forme de la distribution ni la validité métier.',
+    timing: 'Bronze → Silver : établir le profil initial. Silver → Gold : comparer le profil après préparation et avant la création des variables.',
+  },
+  {
+    id: 'valeurs-distinctes', title: 'Valeurs distinctes et colonnes constantes', availability: 'bronze', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'La cardinalité est le nombre de valeurs différentes d’une colonne. Une colonne est constante si elle ne présente qu’une seule valeur distincte hors NULL.',
+    explanation: 'Bronze compare les valeurs distinctes brutes et typées, hors NULL, ainsi que les lignes distinctes complètes. Le typage peut rapprocher des représentations différentes : « 01 » et « 1 » deviennent le même entier.',
+    useCase: 'Repérer un statut toujours égal à « actif » ou vérifier si un identifiant semble unique avant de définir une clé métier.',
+    benefit: 'Identifier des candidats pour les clés, les catégories et les colonnes peu informatives ; rendre visibles les effets du typage.',
+    parameters: 'Automatique en Bronze. Une colonne à une valeur distincte et plus d’une ligne déclenche une question métier.',
+    limitations: 'Une cardinalité élevée ne prouve pas l’unicité métier. Une valeur distincte avec des NULL ne signifie pas que toutes les cellules sont identiques.',
+    timing: 'Bronze → Silver : examiner les clés et les catégories. Silver → Gold : évaluer l’intérêt des variables constantes et les besoins d’encodage.',
+  },
+  {
+    id: 'doublons', title: 'Doublons exacts', availability: 'bronze', stages: ['bronze-silver'],
+    definition: 'Des lignes qui portent exactement les mêmes valeurs brutes sur toutes les colonnes du contrat.',
+    explanation: 'Pour chaque combinaison brute présente k fois, le compteur ajoute k − 1 doublons. Les métadonnées de provenance ne servent pas à différencier ces combinaisons. Toutes les lignes restent conservées en Bronze.',
+    useCase: 'Un même relevé apparaît trois fois après plusieurs exports : le rapport compte deux doublons exacts à examiner.',
+    benefit: 'Détecter une répétition de collecte et préparer une règle de dédoublonnage traçable avec le métier.',
+    parameters: 'Automatique en Bronze, sur toutes les lignes. Le rapport expose aussi les nombres de lignes distinctes brutes et typées.',
+    limitations: 'Deux événements réels peuvent avoir les mêmes valeurs. Les doublons exacts ne détectent pas les doublons approximatifs ou les conflits sur une clé métier.',
+    timing: 'Bronze → Silver : identifier les répétitions, puis décider d’une règle fondée sur une clé et la provenance avant toute exclusion.',
+  },
+  {
+    id: 'valeurs-manquantes', title: 'Recherche des valeurs manquantes', availability: 'bronze', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Un diagnostic des absences et des cellules problématiques : NULL, textes vides, espaces seuls et incompatibilités de conversion.',
+    explanation: 'Le rapport distingue les raisons, compte les lignes affectées par colonne et les combinaisons de colonnes affectées ensemble. Une même cellule peut relever de plusieurs raisons : leurs compteurs ne doivent pas être additionnés comme des lignes distinctes.',
+    useCase: 'Observer que température et pression sont absentes sur les mêmes relevés, ce qui peut orienter l’enquête vers un arrêt de collecte commun.',
+    benefit: 'Différencier une absence à la source d’un problème de conversion et préparer les questions métier sur la complétude.',
+    parameters: 'Automatique sur toutes les colonnes en Bronze ; 20 exemples par groupe par défaut, réglables de 1 à 200. Aucun marqueur textuel supplémentaire n’est configuré par cette analyse Bronze. Le formulaire Silver permet de déclarer des marqueurs et des colonnes à comparer.',
+    limitations: 'Le ratio de cellules affectées englobe aussi les chaînes vides, espaces et erreurs de conversion. Les exemples sont limités ; les compteurs restent exhaustifs. Ce diagnostic ne remplace aucune valeur.',
+    timing: 'Bronze → Silver : définir la politique de traitement des absences. Silver → Gold : vérifier la complétude des variables et de la cible.',
+  },
+  {
+    id: 'conversions', title: 'Incompatibilités de conversion', availability: 'bronze', stages: ['bronze-silver'],
+    definition: 'Des valeurs brutes que le chargement n’a pas pu convertir dans le type attendu par le contrat.',
+    explanation: 'L’analyse recompte les erreurs déjà enregistrées lors de l’ingestion ; elle ne retente pas les conversions. La valeur brute et la valeur typée permettent d’examiner le problème.',
+    useCase: 'Une mesure « 25 °C » est attendue comme nombre, ou une date utilise un format différent de celui déclaré.',
+    benefit: 'Corriger les formats, les unités ou le contrat en connaissance de cause, et expliquer certains NULL typés.',
+    parameters: 'Automatique en Bronze, par colonne et sur toutes les lignes. Les erreurs figurent aussi parmi les raisons du diagnostic de valeurs manquantes.',
+    limitations: 'Un NULL typé ne désigne pas forcément une absence à la source. Une conversion réussie ne garantit pas que l’unité ou la valeur soit correcte.',
+    timing: 'Bronze → Silver : résoudre les incompatibilités et valider les types avant les transformations et les analyses numériques.',
+  },
+  {
+    id: 'valeurs-rares', title: 'Valeurs rares', availability: 'bronze', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Des valeurs dont la fréquence observée est inférieure ou égale à un seuil choisi.',
+    explanation: 'Fréquence(v) = nombre de lignes portant v / nombre total de lignes de la table en Bronze. Les NULL ne constituent pas une valeur candidate, mais restent dans le dénominateur. Chaque valeur est comparée au seuil séparément.',
+    useCase: 'Un statut « arret_machien » apparaît sur 3 lignes sur 1 000 : sa fréquence de 0,3 % le signale avec un seuil de 1 %.',
+    benefit: 'Repérer des erreurs de saisie, des catégories marginales ou des événements rares à discuter avec le métier.',
+    parameters: 'Activée par défaut en Bronze ; seuil 0,01, soit 1 %, strictement positif et au plus égal à 1. Exclut IDENTIFIER, DATE, TIME, TIMESTAMP, TIMESTAMPTZ, BOOLEAN et les colonnes dont toutes les lignes portent une valeur typée distincte.',
+    limitations: 'Rare ne signifie pas erroné : une panne critique peut être peu fréquente. Les mesures continues sont souvent peu répétées. Le tableau de valeurs rares est limité à 100 valeurs, tandis que le compteur couvre toutes les lignes concernées.',
+    timing: 'Bronze → Silver : examiner les catégories et les erreurs possibles. Silver → Gold : évaluer les catégories peu représentées et le déséquilibre de la cible.',
+  },
+  {
+    id: 'iqr', title: 'Quartiles / IQR', availability: 'bronze', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Une détection univariée des valeurs éloignées des quartiles, fondée sur l’écart interquartile IQR = Q3 − Q1.',
+    explanation: 'Une valeur est signalée si x < Q1 − k × IQR ou x > Q3 + k × IQR. Les quartiles sont calculés sur les valeurs numériques non NULL.',
+    useCase: 'Avec Q1 = 20, Q3 = 30 et k = 1,5, les bornes sont 5 et 45 : une température de 48 est signalée.',
+    benefit: 'Obtenir une première détection robuste, sans supposer une distribution normale.',
+    parameters: 'Activée par défaut en Bronze pour NUMBER, INTEGER et DECIMAL ; k = 1,5, réglable par table et par colonne.',
+    limitations: 'Si IQR = 0, le moteur indique que la méthode est non applicable. Une distribution asymétrique ou plusieurs régimes peuvent produire beaucoup de signalements légitimes.',
+    timing: 'Bronze → Silver : repérer des observations à examiner. Silver → Gold : réévaluer les distributions après préparation, idéalement par population comparable.',
+  },
+  {
+    id: 'mad', title: 'Médiane / MAD', availability: 'bronze', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'La MAD est la médiane des écarts absolus à la médiane : MAD = médiane(|x − médiane(x)|).',
+    explanation: 'Le moteur utilise le z-score modifié : score = 0,67448975 × |x − médiane(x)| / MAD. Une valeur est signalée si ce score dépasse le seuil. Ce seuil s’applique au score normalisé, pas directement à un multiple brut de MAD.',
+    useCase: 'Avec une médiane de 50 et une MAD de 2, une mesure de 62 obtient un score proche de 4,05, supérieur au seuil de 3,5.',
+    benefit: 'Détecter des écarts en limitant l’influence des valeurs extrêmes sur le centre et la dispersion.',
+    parameters: 'Activée par défaut en Bronze pour NUMBER, INTEGER et DECIMAL ; seuil 3,5, personnalisable par table et par colonne.',
+    limitations: 'Si MAD = 0, le moteur indique que la méthode est non applicable. Mélanger plusieurs machines ou régimes peut rendre la médiane globale peu représentative.',
+    timing: 'Bronze → Silver : privilégier ce diagnostic lorsque les extrêmes perturbent la moyenne. Silver → Gold : contrôler des variables préparées sur des populations homogènes.',
+    reference: { label: 'NIST — détection des valeurs atypiques', url: 'https://www.itl.nist.gov/div898/handbook/eda/section3/eda35h.htm' },
+  },
+  {
+    id: 'zscore', title: 'Écart-type / z-score', availability: 'bronze', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'La distance d’une observation à la moyenne, exprimée en nombre d’écarts-types.',
+    explanation: 'Le moteur signale |x − moyenne| / σ > seuil. Il utilise l’écart-type de population, avec ddof = 0, calculé sur les valeurs numériques non NULL.',
+    useCase: 'Pour une moyenne de 100 et un écart-type de 5, une mesure de 118 a un score de 3,6 et dépasse le seuil de 3.',
+    benefit: 'Comparer des écarts sur une échelle commune lorsque la moyenne et la dispersion décrivent bien le régime étudié.',
+    parameters: 'Activée par défaut en Bronze pour NUMBER, INTEGER et DECIMAL ; seuil 3, personnalisable par table et par colonne.',
+    limitations: 'Les extrêmes influencent la moyenne et l’écart-type. Si la variance est nulle, la méthode est non applicable. Le seuil 3 n’est pas une garantie de probabilité pour toute distribution.',
+    timing: 'Bronze → Silver : examiner les mesures d’un régime stable. Silver → Gold : contrôler les distributions après préparation et avant modélisation.',
+  },
+  {
+    id: 'histogramme', title: 'Histogramme', availability: 'silver', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Une représentation du nombre de valeurs numériques dans des intervalles appelés classes.',
+    explanation: 'Le moteur répartit les valeurs non NULL dans des classes de même largeur entre le minimum et le maximum. Une série constante produit une seule classe.',
+    useCase: 'Visualiser deux pics de vitesse de rotation correspondant à deux régimes de production avant de régler les seuils d’anomalie.',
+    benefit: 'Voir l’asymétrie, les concentrations et les populations multiples que les statistiques résumées masquent.',
+    parameters: 'Formulaire Silver : 20 classes préremplies, réglables de 1 à 100 ; regroupement facultatif par machine ou catégorie.',
+    limitations: 'Le nombre de classes change la lecture. Des valeurs extrêmes peuvent comprimer le reste de la distribution. Aucun histogramme n’est proposé dans les réglages de l’étape 6 Bronze.',
+    timing: 'Bronze → Silver : explorer les données Bronze depuis le parcours Silver et guider la préparation. Silver → Gold : examiner les distributions des données préparées.',
+  },
+  {
+    id: 'serie-temporelle', title: 'Série temporelle', availability: 'silver', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Une mesure numérique représentée en fonction de son horodatage.',
+    explanation: 'Le moteur trie les paires temps / mesure valides et relie les points. Si leur nombre dépasse la limite choisie, il sélectionne des points répartis dans la série pour l’affichage.',
+    useCase: 'Examiner la température d’une machine avant et après une maintenance pour repérer une rupture ou un changement de régime.',
+    benefit: 'Contextualiser les extrêmes et observer des tendances, cycles ou interruptions de collecte.',
+    parameters: 'Formulaire Silver : colonne temporelle avec fuseau explicite, mesure numérique, 500 points préremplis, limite de 2 à 2 000 ; groupes facultatifs.',
+    limitations: 'Le graphique ne réalise ni décomposition de tendance, ni prévision, ni détection automatique de rupture. L’échantillonnage d’affichage peut masquer des pics et relier des points éloignés.',
+    timing: 'Bronze → Silver : vérifier la chronologie, les fuseaux et les régimes. Silver → Gold : choisir les fenêtres temporelles et les variables à construire.',
+  },
+  {
+    id: 'nuage-points', title: 'Nuage de points', availability: 'silver', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Une représentation de paires de valeurs numériques sur deux axes.',
+    explanation: 'Chaque point correspond à une ligne où les deux mesures sont présentes. La forme du nuage aide à observer une relation, des groupes ou des observations isolées.',
+    useCase: 'Comparer pression et température pour repérer une combinaison inhabituelle, même lorsque chaque mesure reste dans ses bornes habituelles.',
+    benefit: 'Explorer les relations entre variables et compléter les détecteurs qui examinent chaque colonne séparément.',
+    parameters: 'Formulaire Silver : colonne d’abscisse numérique, mesure numérique, 500 points préremplis, limite de 2 à 2 000 ; groupes facultatifs.',
+    limitations: 'Le moteur trie les points par abscisse et limite l’affichage si nécessaire. Les points superposés et les populations mélangées peuvent masquer la structure ; le nuage ne prouve pas une causalité.',
+    timing: 'Bronze → Silver : rechercher des incohérences entre mesures. Silver → Gold : explorer des interactions et sélectionner des variables candidates.',
+  },
+  {
+    id: 'pearson', title: 'Corrélation de Pearson', availability: 'silver', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Un coefficient entre −1 et +1 qui mesure l’association linéaire entre deux variables numériques.',
+    explanation: 'Un coefficient proche de +1 indique une association linéaire croissante, proche de −1 une association décroissante. Le moteur calcule une matrice et affiche le nombre de paires disponibles pour chaque couple.',
+    useCase: 'Repérer deux capteurs qui donnent presque la même information et étudier leur redondance avant la modélisation.',
+    benefit: 'Résumer les associations linéaires et repérer des variables candidates à examiner ensemble.',
+    parameters: 'Formulaire Silver : au moins deux colonnes numériques, groupes facultatifs. Pearson et Spearman sont produits ensemble, sans seuil de sélection automatique.',
+    limitations: 'Sensible aux valeurs extrêmes et aux groupes mélangés. Un coefficient nul n’exclut pas une relation non linéaire ; une variable constante peut donner un coefficient indéfini. Corrélation ne signifie pas causalité.',
+    timing: 'Bronze → Silver : explorer les relations et les incohérences. Silver → Gold : étudier la redondance des variables sur un périmètre de préparation maîtrisé.',
+  },
+  {
+    id: 'spearman', title: 'Corrélation de Spearman', availability: 'silver', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Une association entre les rangs de deux variables, utilisée pour étudier une relation monotone, croissante ou décroissante.',
+    explanation: 'Le moteur classe les valeurs par rang puis calcule leur corrélation. Une mesure peut augmenter systématiquement avec une autre sans que la relation soit une droite.',
+    useCase: 'Étudier une mesure qui augmente avec la charge de la machine puis atteint progressivement un plateau.',
+    benefit: 'Compléter Pearson pour rechercher des associations monotones non linéaires, avec moins d’influence de l’amplitude des extrêmes.',
+    parameters: 'Formulaire Silver : même sélection de colonnes et de groupes que Pearson ; les deux coefficients et les effectifs des paires sont affichés ensemble.',
+    limitations: 'Une relation en U peut échapper à Spearman. Avec des valeurs manquantes, le moteur classe chaque colonne avant de comparer les rangs disponibles : comparer aussi les effectifs de paires. Les égalités nombreuses réduisent l’information.',
+    timing: 'Bronze → Silver : explorer des relations au-delà du cas linéaire. Silver → Gold : compléter l’étude des variables candidates, sans en déduire une causalité.',
+  },
+  {
+    id: 'imputation', title: 'Imputation des valeurs manquantes', availability: 'complement', stages: ['bronze-silver', 'silver-gold'],
+    definition: 'Une transformation qui remplace certaines valeurs absentes selon une règle explicite : constante, médiane ou estimation.',
+    explanation: 'Choisir une règle adaptée au sens de l’absence, conserver sa trace et envisager un indicateur d’absence. La recherche des valeurs manquantes est le diagnostic préalable ; elle ne réalise pas cette transformation.',
+    useCase: 'Préparer une variable numérique pour un modèle qui exige des valeurs complètes, après avoir confirmé que l’absence peut être imputée.',
+    benefit: 'Rendre certaines données exploitables tout en explicitant les hypothèses de remplacement.',
+    parameters: 'Complément documentaire : les stratégies décrites ici ne constituent pas une option supplémentaire de l’analyse Bronze. Choisir les colonnes, la stratégie et la population de référence.',
+    limitations: 'L’imputation peut modifier les distributions et masquer un défaut de collecte. Une statistique apprise pour la modélisation doit être ajustée sur l’entraînement seulement, puis appliquée aux autres jeux.',
+    timing: 'Bronze → Silver : définir une règle métier justifiée de préparation. Silver → Gold : ajuster les imputations statistiques dans le pipeline d’entraînement après séparation des jeux.',
+    reference: { label: 'scikit-learn — imputation', url: 'https://scikit-learn.org/stable/modules/impute.html' },
+  },
+  {
+    id: 'mise-echelle', title: 'Standardisation et mise à l’échelle', availability: 'complement', stages: ['silver-gold'],
+    definition: 'Des transformations qui placent les variables numériques sur des échelles comparables.',
+    explanation: 'La standardisation soustrait la moyenne et divise par l’écart-type. Min-max utilise une plage de référence ; une mise à l’échelle robuste s’appuie sur la médiane et les quartiles.',
+    useCase: 'Préparer température et vitesse de rotation pour un modèle fondé sur les distances, afin que leurs unités ne déterminent pas seules leur poids.',
+    benefit: 'Adapter les variables aux algorithmes sensibles à l’échelle et faciliter certaines optimisations.',
+    parameters: 'Complément documentaire, absent des réglages d’analyse Bronze. Choisir les colonnes et le transformateur selon le modèle.',
+    limitations: 'La standardisation transforme les valeurs ; le diagnostic par z-score les signale. Ajuster les paramètres sur l’entraînement seulement. La standardisation classique reste sensible aux extrêmes.',
+    timing: 'Silver → Gold : après validation des unités et séparation des jeux, dans le pipeline de préparation du modèle.',
+    reference: { label: 'scikit-learn — prétraitement', url: 'https://scikit-learn.org/stable/modules/preprocessing.html' },
+  },
+  {
+    id: 'encodage', title: 'Encodage des catégories', availability: 'complement', stages: ['silver-gold'],
+    definition: 'Une transformation des catégories textuelles en représentations numériques exploitables par un modèle.',
+    explanation: 'L’encodage one-hot crée un indicateur par catégorie. Un encodage ordinal attribue des codes, à utiliser avec un ordre métier explicite ou un algorithme adapté.',
+    useCase: 'Transformer le type de machine en indicateurs et définir comment représenter un type inconnu lors d’une future prédiction.',
+    benefit: 'Exploiter les variables catégorielles dans des modèles numériques en maîtrisant leur représentation.',
+    parameters: 'Complément documentaire, absent des réglages d’analyse Bronze. Définir le vocabulaire, les catégories rares et le traitement des catégories inconnues.',
+    limitations: 'One-hot peut créer beaucoup de colonnes. Un code ordinal peut introduire un ordre artificiel. Apprendre le vocabulaire sur l’entraînement ; un encodage fondé sur la cible exige des précautions supplémentaires contre la fuite de données.',
+    timing: 'Silver → Gold : après harmonisation métier des libellés en Silver et séparation des jeux pour la modélisation.',
+    reference: { label: 'scikit-learn — variables catégorielles', url: 'https://scikit-learn.org/stable/modules/preprocessing.html#encoding-categorical-features' },
+  },
+  {
+    id: 'isolation-forest', title: 'Isolation Forest', availability: 'complement', stages: ['silver-gold'],
+    definition: 'Un algorithme de détection d’anomalies qui isole des observations par des partitions aléatoires des variables.',
+    explanation: 'Les observations isolées avec des chemins courts dans les arbres reçoivent un score plus atypique. L’analyse combine plusieurs variables, au-delà des seuils appliqués colonne par colonne.',
+    useCase: 'Repérer une combinaison inhabituelle de pression, température et rotation alors qu’aucune mesure ne dépasse seule son seuil IQR.',
+    benefit: 'Explorer des anomalies multivariées et prioriser les observations à examiner.',
+    parameters: 'Complément documentaire : cet algorithme n’est pas implémenté dans les formulaires d’analyse actuels. Choisir variables, nombre d’arbres, échantillonnage et politique de seuil.',
+    limitations: 'Un score atypique ne démontre pas une panne. Valider les résultats avec le métier et maîtriser les régimes représentés. Fixer la référence d’apprentissage et éviter d’ajuster le détecteur sur le jeu de test.',
+    timing: 'Silver → Gold : sur des variables préparées et un périmètre d’apprentissage défini, après les diagnostics descriptifs.',
+    reference: { label: 'scikit-learn — IsolationForest', url: 'https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest.html' },
+  },
+]

@@ -1,0 +1,1067 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "kind": {
+      "const": "SILVER"
+    },
+    "justification": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"
+          },
+          "source_table": {
+            "type": "string",
+            "minLength": 1
+          },
+          "justification": {
+            "type": "string",
+            "minLength": 1
+          },
+          "primary_key": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "deduplication": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "method": {
+                "enum": [
+                  "exact-copies",
+                  "quarantine-all"
+                ]
+              },
+              "justification": {
+                "type": "string",
+                "minLength": 1
+              },
+              "compare_columns": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "method",
+              "justification",
+              "compare_columns"
+            ]
+          },
+          "joins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source_table": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "left_columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                },
+                "right_columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                },
+                "kind": {
+                  "enum": [
+                    "left",
+                    "inner"
+                  ]
+                },
+                "cardinality": {
+                  "enum": [
+                    "many-to-one",
+                    "one-to-one"
+                  ]
+                },
+                "on_missing": {
+                  "const": "quarantine"
+                },
+                "justification": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "temporal": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "time_column": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "valid_from": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "valid_to": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "time_column",
+                    "valid_from",
+                    "valid_to"
+                  ]
+                }
+              },
+              "required": [
+                "source_table",
+                "left_columns",
+                "right_columns",
+                "kind",
+                "cardinality",
+                "on_missing",
+                "justification"
+              ]
+            },
+            "minItems": 0
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source_name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "target_name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"
+                },
+                "type": {
+                  "enum": [
+                    "IDENTIFIER",
+                    "NUMBER",
+                    "BINARY",
+                    "TEXT",
+                    "INTEGER",
+                    "DECIMAL",
+                    "BOOLEAN",
+                    "DATE",
+                    "TIME",
+                    "TIMESTAMP",
+                    "TIMESTAMPTZ"
+                  ]
+                },
+                "silver_type": {
+                  "$ref": "#/$defs/postgresql_silver_type"
+                },
+                "nullable": {
+                  "type": "boolean"
+                },
+                "null_values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 0
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "justification": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "conversion": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "method": {
+                      "enum": [
+                        "identity",
+                        "trim",
+                        "lower",
+                        "upper",
+                        "decimal-comma",
+                        "linear",
+                        "datetime-format",
+                        "timezone",
+                        "pipeline"
+                      ]
+                    },
+                    "justification": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "parameters": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "justification",
+                    "parameters"
+                  ]
+                },
+                "privacy": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "none",
+                        "redact",
+                        "hmac"
+                      ]
+                    },
+                    "justification": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "secret_ref": {
+                      "type": "string",
+                      "pattern": "^INDUSENSE_ANON_[A-Z0-9_]+$"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "justification"
+                  ],
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "action": {
+                            "const": "hmac"
+                          }
+                        }
+                      },
+                      "then": {
+                        "required": [
+                          "secret_ref"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "source_name",
+                "target_name",
+                "type",
+                "silver_type",
+                "nullable",
+                "null_values",
+                "justification",
+                "conversion",
+                "privacy"
+              ]
+            },
+            "minItems": 1
+          },
+          "derived_columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "target_name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"
+                },
+                "operation": {
+                  "enum": [
+                    "MERGE",
+                    "IMP"
+                  ]
+                },
+                "operate_on_columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                },
+                "silver_type": {
+                  "$ref": "#/$defs/postgresql_silver_type"
+                },
+                "type": {
+                  "enum": [
+                    "IDENTIFIER",
+                    "NUMBER",
+                    "BINARY",
+                    "TEXT",
+                    "INTEGER",
+                    "DECIMAL",
+                    "BOOLEAN",
+                    "DATE",
+                    "TIME",
+                    "TIMESTAMP",
+                    "TIMESTAMPTZ"
+                  ]
+                },
+                "nullable": {
+                  "type": "boolean"
+                },
+                "parameters": {
+                  "type": "object"
+                },
+                "justification": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "privacy": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "none",
+                        "redact",
+                        "hmac"
+                      ]
+                    },
+                    "justification": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "secret_ref": {
+                      "type": "string",
+                      "pattern": "^INDUSENSE_ANON_[A-Z0-9_]+$"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "justification"
+                  ],
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "action": {
+                            "const": "hmac"
+                          }
+                        }
+                      },
+                      "then": {
+                        "required": [
+                          "secret_ref"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target_name",
+                "operation",
+                "operate_on_columns",
+                "silver_type",
+                "type",
+                "nullable",
+                "parameters",
+                "justification",
+                "privacy"
+              ]
+            },
+            "minItems": 0
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "method": {
+                  "enum": [
+                    "bounds",
+                    "allowed",
+                    "iqr",
+                    "mad",
+                    "zscore"
+                  ]
+                },
+                "parameters": {
+                  "type": "object"
+                },
+                "action": {
+                  "enum": [
+                    "flag",
+                    "quarantine"
+                  ]
+                },
+                "justification": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "column",
+                "method",
+                "parameters",
+                "action",
+                "justification"
+              ]
+            },
+            "minItems": 0
+          },
+          "foreign_keys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                },
+                "references_table": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"
+                },
+                "references_columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                },
+                "match": {
+                  "enum": [
+                    "simple",
+                    "full"
+                  ]
+                },
+                "on_missing": {
+                  "const": "quarantine"
+                },
+                "justification": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "columns",
+                "references_table",
+                "references_columns",
+                "match",
+                "on_missing",
+                "justification"
+              ]
+            },
+            "minItems": 0
+          }
+        },
+        "required": [
+          "name",
+          "source_table",
+          "justification",
+          "primary_key",
+          "deduplication",
+          "joins",
+          "columns",
+          "derived_columns",
+          "rules",
+          "foreign_keys"
+        ]
+      },
+      "minItems": 1
+    },
+    "excluded_columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source_table": {
+            "type": "string",
+            "minLength": 1
+          },
+          "column": {
+            "type": "string",
+            "minLength": 1
+          },
+          "justification": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "source_table",
+          "column",
+          "justification"
+        ]
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "version",
+    "kind",
+    "justification",
+    "tables",
+    "excluded_columns"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:indusense:silver:v1",
+  "title": "Contrat relationnel Silver — basé sur Bronze v2",
+  "$defs": {
+    "postgresql_native_type": {
+      "type": "string",
+      "description": "Types PostgreSQL natifs et alias SQL documentés, sans types personnalisés ni pseudo-types.",
+      "enum": [
+        "ACLITEM",
+        "BIGINT",
+        "BIGSERIAL",
+        "BIT",
+        "BIT VARYING",
+        "BOOL",
+        "BOOLEAN",
+        "BOX",
+        "BPCHAR",
+        "BYTEA",
+        "CHAR",
+        "CHARACTER",
+        "CHARACTER VARYING",
+        "CID",
+        "CIDR",
+        "CIRCLE",
+        "DATE",
+        "DATEMULTIRANGE",
+        "DATERANGE",
+        "DECIMAL",
+        "DOUBLE PRECISION",
+        "FLOAT",
+        "FLOAT4",
+        "FLOAT8",
+        "INET",
+        "INT",
+        "INT2",
+        "INT2VECTOR",
+        "INT4",
+        "INT4MULTIRANGE",
+        "INT4RANGE",
+        "INT8",
+        "INT8MULTIRANGE",
+        "INT8RANGE",
+        "INTEGER",
+        "INTERVAL",
+        "JSON",
+        "JSONB",
+        "JSONPATH",
+        "LINE",
+        "LSEG",
+        "MACADDR",
+        "MACADDR8",
+        "MONEY",
+        "NAME",
+        "NUMERIC",
+        "NUMMULTIRANGE",
+        "NUMRANGE",
+        "OID",
+        "OIDVECTOR",
+        "PATH",
+        "PG_LSN",
+        "PG_SNAPSHOT",
+        "POINT",
+        "POLYGON",
+        "REAL",
+        "REGCLASS",
+        "REGCOLLATION",
+        "REGCONFIG",
+        "REGDICTIONARY",
+        "REGNAMESPACE",
+        "REGOPER",
+        "REGOPERATOR",
+        "REGPROC",
+        "REGPROCEDURE",
+        "REGROLE",
+        "REGTYPE",
+        "SERIAL",
+        "SERIAL2",
+        "SERIAL4",
+        "SERIAL8",
+        "SMALLINT",
+        "SMALLSERIAL",
+        "TEXT",
+        "TID",
+        "TIME",
+        "TIME WITH TIME ZONE",
+        "TIME WITHOUT TIME ZONE",
+        "TIMESTAMP",
+        "TIMESTAMP WITH TIME ZONE",
+        "TIMESTAMP WITHOUT TIME ZONE",
+        "TIMESTAMPTZ",
+        "TIMETZ",
+        "TSMULTIRANGE",
+        "TSQUERY",
+        "TSRANGE",
+        "TSTZMULTIRANGE",
+        "TSTZRANGE",
+        "TSVECTOR",
+        "TXID_SNAPSHOT",
+        "UUID",
+        "VARBIT",
+        "VARCHAR",
+        "XID",
+        "XID8",
+        "XML"
+      ]
+    },
+    "postgresql_silver_type": {
+      "type": "string",
+      "description": "Type natif PostgreSQL, éventuellement paramétré ou sous forme de tableau. Ne contient aucune expression SQL.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/postgresql_native_type"
+        },
+        {
+          "pattern": "^(?:ACLITEM|BIGINT|BIT|BIT VARYING|BOOL|BOOLEAN|BOX|BPCHAR|BYTEA|CHAR|CHARACTER|CHARACTER VARYING|CID|CIDR|CIRCLE|DATE|DATEMULTIRANGE|DATERANGE|DECIMAL|DOUBLE PRECISION|FLOAT|FLOAT4|FLOAT8|INET|INT|INT2|INT2VECTOR|INT4|INT4MULTIRANGE|INT4RANGE|INT8|INT8MULTIRANGE|INT8RANGE|INTEGER|INTERVAL|JSON|JSONB|JSONPATH|LINE|LSEG|MACADDR|MACADDR8|MONEY|NAME|NUMERIC|NUMMULTIRANGE|NUMRANGE|OID|OIDVECTOR|PATH|PG_LSN|PG_SNAPSHOT|POINT|POLYGON|REAL|REGCLASS|REGCOLLATION|REGCONFIG|REGDICTIONARY|REGNAMESPACE|REGOPER|REGOPERATOR|REGPROC|REGPROCEDURE|REGROLE|REGTYPE|SMALLINT|TEXT|TID|TIME|TIME WITH TIME ZONE|TIME WITHOUT TIME ZONE|TIMESTAMP|TIMESTAMP WITH TIME ZONE|TIMESTAMP WITHOUT TIME ZONE|TIMESTAMPTZ|TIMETZ|TSMULTIRANGE|TSQUERY|TSRANGE|TSTZMULTIRANGE|TSTZRANGE|TSVECTOR|TXID_SNAPSHOT|UUID|VARBIT|VARCHAR|XID|XID8|XML)(?:\\[\\])+$"
+        },
+        {
+          "pattern": "^(?:NUMERIC|DECIMAL)\\(\\s*[1-9][0-9]*\\s*(?:,\\s*-?[0-9]+\\s*)?\\)(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^(?:CHARACTER VARYING|CHARACTER|VARCHAR|CHAR|BPCHAR|BIT VARYING|VARBIT|BIT)\\(\\s*[1-9][0-9]*\\s*\\)(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^(?:TIME|TIMESTAMP)\\(\\s*[0-6]\\s*\\)(?: WITH(?:OUT)? TIME ZONE)?(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^(?:TIMETZ|TIMESTAMPTZ|INTERVAL)\\(\\s*[0-6]\\s*\\)(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^FLOAT\\(\\s*(?:[1-9]|[1-4][0-9]|5[0-3])\\s*\\)(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^INTERVAL (?:YEAR(?: TO MONTH)?|MONTH|DAY(?: TO (?:HOUR|MINUTE|SECOND))?|HOUR(?: TO (?:MINUTE|SECOND))?|MINUTE(?: TO SECOND)?|SECOND)(?:\\(\\s*[0-6]\\s*\\))?(?:\\[\\])*$"
+        }
+      ]
+    },
+    "merge_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "concat",
+            "date-time-utc"
+          ]
+        },
+        "separator": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "concat"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "separator"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "date-time-utc"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "separator": false
+            }
+          }
+        }
+      ]
+    },
+    "normalize_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "min-max"
+        },
+        "group_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "method"
+      ]
+    },
+    "standardize_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "z-score"
+        },
+        "ddof": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "group_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "method",
+        "ddof"
+      ]
+    },
+    "encode_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "one-hot",
+            "ordinal"
+          ]
+        },
+        "drop_first": {
+          "type": "boolean"
+        },
+        "categories": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "one-hot"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "drop_first"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ordinal"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "categories"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "one-hot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "categories": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ordinal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "drop_first": false
+            }
+          }
+        }
+      ]
+    },
+    "pseudonymize_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "hmac-sha256"
+        },
+        "secret_ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "method",
+        "secret_ref"
+      ]
+    },
+    "deduplicate_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "strict",
+            "key"
+          ]
+        },
+        "aggregations": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "enum": [
+              "identical",
+              "min",
+              "max",
+              "sum",
+              "mean",
+              "median"
+            ]
+          }
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "key"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "aggregations"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "strict"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "aggregations": false
+            }
+          }
+        }
+      ]
+    },
+    "impute_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "mean",
+            "median",
+            "forward-fill"
+          ]
+        },
+        "group_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "order_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "max_gap_rows": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "method",
+        "order_by",
+        "max_gap_rows"
+      ]
+    },
+    "outlier_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "iqr",
+            "z-score",
+            "mad"
+          ]
+        },
+        "group_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "ddof": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ]
+        }
+      },
+      "required": [
+        "method",
+        "threshold"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "z-score"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ddof"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "iqr"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ddof": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "mad"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ddof": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

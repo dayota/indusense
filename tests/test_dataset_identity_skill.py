@@ -19,8 +19,10 @@ class DatasetIdentitySkillTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.project = Path(self.temp.name)
         self.git("init", "-b", "skill-test")
-        for folder in ("config", "scripts"):
+        for folder in ("config", "packages/ingestion/src"):
+            (self.project / folder).parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(ROOT / folder, self.project / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "packages/ingestion/tests/fixtures/contracts", self.project / "config/contracts", dirs_exist_ok=True)
         (self.project / "docs").mkdir()
         shutil.copy2(ROOT / "docs/ingestion-contracts.md", self.project / "docs/ingestion-contracts.md")
         (self.project / "datas").mkdir()
