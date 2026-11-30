@@ -46,47 +46,51 @@ class ValidateConfigService:
         self.inspector = inspector
 
     def validate(self, configs):
-        issues, targets = [], set()
+        issues, targets = [], {}
+        self.schema_valid, self.inspected = set(), set()
         for index, config in enumerate(configs):
             prefix = f"contracts[{index}]"
             errors = sorted(self.validator.iter_errors(config), key=lambda e: str(list(e.path)))
             issues.extend(ValidationIssue(prefix + "." + ".".join(map(str, error.path)), error.message) for error in errors)
             if errors:
                 continue
+            self.schema_valid.add(index)
             columns = config["columns"]
             names = [column["target_name"] for column in columns]
             derived = config.get("derived_columns", [])
             all_names = names + [column["target_name"] for column in derived]
             physical = names + [name + "_raw" for name in names] + list(METADATA_COLUMNS)
             if len(set(all_names)) != len(all_names):
-                issues.append(ValidationIssue(prefix + ".columns", "duplicate target_name"))
+                issues.append(ValidationIssue(prefix + ".columns", "duplicate target_name",2))
             if len(set(physical)) != len(physical) or any(len(name.encode()) > 63 or "\x00" in name for name in physical):
-                issues.append(ValidationIssue(prefix + ".columns", "Collision de miroir _raw, de métadonnée ou nom physique supérieur à 63 octets"))
+                issues.append(ValidationIssue(prefix + ".columns", "Collision de miroir _raw, de métadonnée ou nom physique supérieur à 63 octets",4))
             if len({column["source_name"] for column in columns}) != len(columns):
                 issues.append(ValidationIssue(prefix + ".columns", "source_name dupliqué"))
             for item in config["target"]["natural_key"]:
                 if item not in names:
-                    issues.append(ValidationIssue(prefix + ".target.natural_key", f"{item!r} n'est pas une colonne cible déclarée"))
+                    issues.append(ValidationIssue(prefix + ".target.natural_key", f"{item!r} n'est pas une colonne cible déclarée",5))
             for offset, column in enumerate(columns):
                 sql_type = column["silver_type"].upper().split("(")[0].strip()
                 if sql_type not in COMPATIBILITY[column["type"]]:
-                    issues.append(ValidationIssue(f"{prefix}.columns[{offset}].silver_type", f"{sql_type} incompatible avec {column['type']}"))
+                    issues.append(ValidationIssue(f"{prefix}.columns[{offset}].silver_type", f"{sql_type} incompatible avec {column['type']}",6))
             for offset, column in enumerate(derived):
                 if set(column["operate_on_columns"]) - set(names):
-                    issues.append(ValidationIssue(f"{prefix}.derived_columns[{offset}]", "operate_on_columns référence une colonne non déclarée"))
+                    issues.append(ValidationIssue(f"{prefix}.derived_columns[{offset}]", "operate_on_columns référence une colonne non déclarée",3))
             target = config["target"]["table"]
             if target.startswith("_") or target in {"ingestion_batches_log", "alembic_version"}:
-                issues.append(ValidationIssue(prefix + ".target.table", "Nom de table réservé"))
+                issues.append(ValidationIssue(prefix + ".target.table", "Nom de table réservé",10))
             if target in targets:
-                issues.append(ValidationIssue(prefix + ".target.table", f"bronze.{target} est déjà produite par une autre configuration"))
-            targets.add(target)
+                issues.append(ValidationIssue(prefix + ".target.table", f"bronze.{target} est déjà produite par une autre configuration",10))
+                issues.append(ValidationIssue(f"contracts[{targets[target]}].target.table",f"bronze.{target} est aussi produite par {prefix}",10))
+            targets[target]=index
             try:
                 schema = self.inspector.inspect(source_spec(config))
+                self.inspected.add(index)
                 known = {column.name: column.provided for column in schema.columns}
                 declared = {column["source_name"] for column in columns}
                 for name, provided in known.items():
                     if provided and name not in declared:
-                        issues.append(ValidationIssue(prefix + ".columns", f"Colonne source {name!r} fournie mais non déclarée dans le contrat"))
+                        issues.append(ValidationIssue(prefix + ".columns", f"Colonne source {name!r} fournie mais non déclarée dans le contrat",7))
                 for offset, column in enumerate(columns):
                     name = column["source_name"]
                     message = None
@@ -96,11 +100,11 @@ class ValidateConfigService:
                     elif not known[name]:
                         message = f"{name!r} existe au DDL mais aucun INSERT ne la fournit ({config['source']['path']})"
                     if message:
-                        issues.append(ValidationIssue(f"{prefix}.columns[{offset}].source_name", message))
+                        issues.append(ValidationIssue(f"{prefix}.columns[{offset}].source_name", message,7 if name not in known else 8))
                 if schema.rows == 0:
-                    issues.append(ValidationIssue(prefix + ".source.table", "Aucun INSERT : aucune donnée à ingérer"))
+                    issues.append(ValidationIssue(prefix + ".source.table", "Aucun INSERT : aucune donnée à ingérer",9))
             except SourceInspectionError as error:
-                issues.append(ValidationIssue(prefix + ".source", str(error)))
+                issues.append(ValidationIssue(prefix + ".source", str(error),7))
         return issues
 
 

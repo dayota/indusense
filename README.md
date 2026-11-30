@@ -82,6 +82,95 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile monitor
 
 Après modification des dépendances Python, reconstruire l’image API. Pour Nuxt, mettre à jour le verrou avec pnpm, reconstruire l’image et synchroniser le volume de dépendances avec `docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm --no-deps ui pnpm install --frozen-lockfile`.
 
+## Démarrer sans Traefik
+
+La variante autonome [docker-compose.without-traefik.yml](docker-compose.without-traefik.yml)
+s’utilise à la place du fichier principal. Elle utilise uniquement le réseau Docker
+du projet, avec un proxy Nginx qui distribue `/api` à FastAPI et les autres routes
+à Nuxt. Les requêtes du navigateur restent sur la même origine.
+
+```bash
+docker compose -f docker-compose.without-traefik.yml up -d --build --wait
+```
+
+Pour le développement avec rechargement automatique :
+
+```bash
+docker compose -f docker-compose.without-traefik.yml -f docker-compose.dev.yml up -d --build --wait
+```
+
+| Accès | Adresse par défaut | Variable du port |
+| --- | --- | --- |
+| Application | http://localhost:8080 | `INDUSENSE_HTTP_PORT` |
+| Documentation FastAPI | http://localhost:8080/api/docs | `INDUSENSE_HTTP_PORT` |
+| PostgreSQL / DataGrip | `127.0.0.1:5432` | `DB_PORT` |
+| Grafana, profil monitoring | http://localhost:3001 | `GRAFANA_PORT` |
+| Prometheus, profil monitoring | http://localhost:9090 | `PROMETHEUS_PORT` |
+| Alertmanager, profil monitoring | http://localhost:9093 | `ALERTMANAGER_PORT` |
+
+Tous les ports publiés sont liés à `127.0.0.1`. Ajouter `--profile monitoring`
+avant `up` pour activer le monitoring. Les volumes nommés et variables PostgreSQL
+sont les mêmes que dans la variante Traefik.
+
+```bash
+docker compose -f docker-compose.without-traefik.yml --profile monitoring down
+```
+
+## Documentation dans l’application
+
+Le menu **Documentation** ouvre `/documentation` : un accueil donnant accès au
+workflow de la source au dataset Gold, au catalogue des méthodes d’analyse et à
+la bibliothèque des documents du projet. Le workflow distingue les parcours
+Bronze/Silver disponibles de la construction Gold restant à implémenter.
+
+La bibliothèque `/documentation/ressources` inventorie récursivement les Markdown
+et images de [docs](docs/), avec recherche, filtres, lecture et téléchargement.
+Les liens relatifs vers les fichiers présents dans `docs` fonctionnent dans le lecteur.
+Les liens hors de ce dossier sont affichés comme texte ; HTML brut, formules et
+blocs Mermaid ne sont pas exécutés. Les fichiers sources ne sont pas modifiés.
+
+Compose monte `./docs` en lecture seule dans `/app/project-docs` du service UI et
+définit `NUXT_DOCUMENTATION_ROOT`. Hors Docker, le chemin par défaut est le dossier
+`docs` du dépôt ; cette variable permet d’utiliser un autre emplacement.
+**Actualiser** relit l’inventaire sans reconstruction de l’image. Les routes Nuxt
+`/documentation-files` sont distinctes du préfixe `/api` réservé à FastAPI ; elles
+ne publient que les Markdown et images autorisés, sans liens symboliques ni sortie
+du dossier de documentation.
+
+Les tests ciblés du lecteur et des accès aux fichiers se lancent depuis
+[apps/ui](apps/ui/) avec `pnpm test:documentation` ; `pnpm typecheck` vérifie le typage.
+
+## Animation et journal des traitements
+
+Les chargements Bronze/Silver et les analyses affichent une station cyberpunk en
+3D : robot articulé, scanner et convoyeur. Three.js est chargé à la demande, sans
+modèle ni texture distante. La scène représente un entrepôt, avec le journal API
+sur un grand écran mural et un tapis roulant allant de gauche à droite au premier
+plan. Sept tas de feuilles sont répartis aléatoirement avant le premier rendu.
+Le robot choisit un tas, le ramasse et le dépose au scanner en contournant les
+autres piles. Il repart pendant que les feuilles sont numérisées une par une ;
+la pile complète est ensuite déposée sur le tapis. Les tas sont renouvelés lorsque
+le lot décoratif est terminé, sans représenter un pourcentage d’avancement API.
+Le cycle se vérifie depuis [apps/ui](apps/ui/) avec `pnpm test:warehouse`.
+La page `/robot-preview` permet d’observer le cycle sans lancer de traitement.
+Les paramètres facultatifs `version=<uuid>&palier=bronze` (ou `silver`) y connectent
+le journal existant de la version en lecture seule.
+Un sélecteur permet aussi de choisir la version et le palier dans l’aperçu.
+Le texte du journal mural s’adapte à la taille réelle de l’écran ; **Lire l’écran**
+zoome sur le moniteur sans que le robot ni le scanner ne masquent les messages.
+L’historique complet reste disponible sous la scène, dans un panneau repliable.
+L’animation s’arrête hors écran et respecte le réglage
+de réduction des mouvements ; une vue statique garde le suivi disponible sans WebGL.
+
+La console affiche les événements publics de l’API, conservés dans l’historique
+existant avec la version, le palier et l’identifiant du traitement. Elle relit
+`GET /api/model-versions/{id}/execution-logs` chaque seconde, avec un curseur pour
+récupérer aussi les phases terminées entre deux lectures. Les exécutions exposent
+leurs phases et leur résultat ; les analyses synchrones exposent leur début et
+leur fin. Ce journal ne publie pas les traces internes ni les valeurs sources.
+La console conserve les 500 dernières lignes affichées, propose une pause du
+défilement et un agrandissement, et reprend après une interruption de connexion.
+
 ## Connexion DataGrip
 
 Créer une connexion PostgreSQL avec l’hôte `127.0.0.1`, le port `DB_PORT` (5432 par défaut), la base `DB_NAME`, l’utilisateur `DB_USER` et le mot de passe `DB_PASSWORD`. Avec les valeurs par défaut : base `indusense_db`, utilisateur `indusense_user`, mot de passe `dbpassword`.
@@ -102,7 +191,7 @@ cinq onglets, avec glissement vers l’étape suivante et navigation Retour/Suiv
 
 1. **Fichiers** : cliquer sur **Téléverser les fichiers** ou sur la zone de dépôt
    pour choisir un ou plusieurs CSV ou SQL, puis **Suivant** pour les téléverser.
-   L’API archive les octets originaux dans `datas/ingestion/<modele_normalise>/<version>/inputs/`
+   L’API archive les octets originaux dans `datas/ingestion/<modele_normalise>/<version>/bronze/inputs/`
    avec leurs noms de fichiers d’origine, puis les associe au brouillon.
    Les chemins directs `<version>/<nom_fichier>` ne sont plus utilisés ni acceptés
    pour les sources téléversées ; l'archivage, la consultation et les contrats utilisent `inputs`.
@@ -112,7 +201,7 @@ cinq onglets, avec glissement vers l’étape suivante et navigation Retour/Suiv
    archive dans l’historique de la version. Un autre contenu sous le même nom est
    refusé pour préserver l’original ; une nouvelle version possède son propre dossier.
 2. **2. Contrats** : le seul contrat existant proposé est le YAML correspondant dans
-   `datas/ingestion/<modele>/_contracts/`. Pour un CSV, il porte le nom
+   `datas/ingestion/<modele>/_contracts/bronze/`. Pour un CSV, il porte le nom
    du fichier sans son extension CSV, suivi de la version du contrat :
    `<nom_fichier>-<version_contrat>.yml`. Pour un SQL, chaque table dispose de son
    propre `<nom_table>-<version_contrat>.yml` (par exemple `machine-1.0.0.yml` et
@@ -123,13 +212,13 @@ cinq onglets, avec glissement vers l’étape suivante et navigation Retour/Suiv
    Une demande API visant explicitement une ancienne version est refusée ;
    aucune sélection d'une autre version n'est proposée dans l'interface.
    Chaque sauvegarde archive aussi le contrat utilisé sous
-   `datas/ingestion/<modele>/<version_modele>/_contracts/<nom>-<version_contrat>.yml`.
+   `datas/ingestion/<modele>/<version_modele>/bronze/contracts/<nom>-<version_contrat>.yml`.
    Les sauvegardes d'une autre version du modèle ne modifient pas ces copies.
    Les versions déjà sauvegardées conservent également leur instantané en base.
    Aucun contrat d’un autre modèle n’est proposé dans l’interface.
 
    Lors de la sauvegarde, `source.path` contient le chemin complet de l'original :
-   `/datas/ingestion/<modele>/<version>/inputs/<nom_fichier>`. La recette commune au modèle
+   `/datas/ingestion/<modele>/<version>/bronze/inputs/<nom_fichier>`. La recette commune au modèle
    est adaptée à la version sélectionnée avant sauvegarde, sans modifier les
    instantanés des anciennes versions. Le préfixe `/datas/ingestion/` est résolu
    dans la racine du projet, y compris après extraction d'un export hors ligne.
@@ -145,7 +234,7 @@ cinq onglets, avec glissement vers l’étape suivante et navigation Retour/Suiv
    Les types et opérations proviennent directement de `bronze.v2.schema.json`.
    Les clés métier et unités restent explicites. **Sauvegarder le(s) contrat(s)**
    valide le lot contre le schéma et les sources réelles avant d’écrire les YAML
-   dans `_contracts`. Le SQL est analysé sans exécution et toutes ses tables doivent
+   dans `_contracts/bronze`. Le SQL est analysé sans exécution et toutes ses tables doivent
    avoir un contrat ; seules les colonnes effectivement fournies par les INSERT
    peuvent être déclarées.
    **Suivant** soumet également les formulaires : une erreur de validation maintient
@@ -153,7 +242,7 @@ cinq onglets, avec glissement vers l’étape suivante et navigation Retour/Suiv
    les calculs de statistiques et les rendus Markdown existants, adaptés aux contrats v2.
    Enregistrer seul ne passe plus automatiquement à l'étape suivante.
 3. **Cartes d’identité** : consulter les rapports enregistrés dans
-   `datas/ingestion/<modele>/<version>/artifacts/ingestion-<nom_fichier>.md`, puis
+   `datas/ingestion/<modele>/<version>/bronze/artifacts/ingestion-<nom_fichier>.md`, puis
    **Suivant** pour confirmer cette étape. Le nom complet est conservé :
    `ingestion-telemetry.csv.md` ou `ingestion-machine.sql.md`.
    Les cartes contiennent la source sous `inputs`, la taille, les horaires de début
@@ -168,12 +257,17 @@ cinq onglets, avec glissement vers l’étape suivante et navigation Retour/Suiv
    octets sources, aux contrats, à leurs révisions et au script. Un changement
    invalide l’approbation. Les `derived_columns` sont des déclarations pour Silver,
    sans création de colonne fictive ni exécution de transformation métier.
-5. **Rapports et validation** : consulter les métriques, batch IDs et dictionnaires
-   dans **Rapport d'ingestion**, puis les tables et logs paginés en lecture seule
-   dans **Revue**. Cliquer sur **Valider le bronze dataset**. Le bouton reste bloqué tant que tous les
-   lots et leurs rapports ne sont pas scellés. Il ouvre explicitement Silver.
+5. **Rapports d'ingestion** : consulter directement les métriques, batch IDs et dictionnaires.
+6. **Analyse approfondie** : profiler toutes les tables et colonnes, calculer les valeurs
+   distinctes, signaler les absences, doublons et anomalies statistiques avec des paramètres
+   modifiables, puis préparer les questions métier. Les descriptions et colonnes dérivées
+   du contrat peuvent être enrichies sans changer sa version ni ses données ingérées.
+7. **Rapports finaux** : consulter et télécharger les rapports détaillés Markdown/JSON,
+   les questions métier et les contrats enrichis. **Valider le bronze dataset** reste bloqué
+   tant que les ingestions ne sont pas scellées et qu'une analyse à jour n'est pas disponible.
+   La validation contrôle à nouveau le contenu et ouvre explicitement Silver.
 
-Après création, les étapes précédentes sont en **consultation seule**, dans l’UI et
+Après création, les sources, paramètres physiques et migrations sont en **consultation seule**, dans l’UI et
 l’API. Les versions existant avant la migration v2 restent entièrement en
 consultation, sans reconstruction. Une nouvelle version peut reprendre leurs
 fichiers originaux ; les anciens contrats v1 et décisions humaines ne sont pas
@@ -199,7 +293,7 @@ fichier et 200 000 caractères par contrat. Les propositions ne choisissent pas 
 clé métier ni d’unité inconnue : il faut les renseigner. L’encodage et les
 séparateurs sont déclarés, jamais devinés. Une nouvelle sauvegarde invalide la
 confirmation des cartes d’identité et la revue de migration. Les contrats sauvegardés
-sont ensuite retrouvés dans le dossier `_contracts` de cette version.
+sont ensuite retrouvés dans le dossier `bronze/contracts` de cette version.
 
 ### Convertisseurs disponibles
 
@@ -233,6 +327,109 @@ clé métier est déclarée par l’utilisateur. Le rejeu utilise la clé primai
 `(_source_hash, _row_number)` et un reçu transactionnel associant SHA-256 du fichier
 et contenu exact du contrat sauvegardé. Une recette différente exige une nouvelle
 version ; un rejeu identique est journalisé `SKIPPED` sans réinsérer de ligne.
+
+### Parcours Silver relationnel
+
+Le rangement des fichiers de chaque modèle suit cette structure, pour les trois étapes :
+
+```text
+datas/ingestion/<modele>/
+├── _contracts/
+│   ├── bronze/       # dernière version de chaque contrat Bronze
+│   ├── silver/       # dernière version du contrat Silver
+│   └── gold/
+└── <version>/
+    ├── bronze/{inputs,contracts,artifacts}/
+    ├── silver/{inputs,contracts,artifacts}/
+    └── gold/{inputs,contracts,artifacts}/
+```
+
+Les dossiers sont créés au besoin. Pour migrer un rangement antérieur, examiner d'abord
+le plan avec `python -m indusense_api.services.ingestion_layout --root .`, puis ajouter
+`--apply` sur une branche de travail. La migration refuse les conflits de contenu, les
+liens symboliques et les ingestions en cours. Elle vérifie les empreintes, publie les
+nouvelles copies, met à jour les index puis retire les anciennes copies identiques.
+Les recettes et rapports historiques scellés conservent leur contenu et leur empreinte ;
+le lecteur résout leurs anciennes références `/<modele>/<version>/inputs/` vers
+`/<modele>/<version>/bronze/inputs/`. Le journal conserve la trace du déplacement.
+
+Après validation de Bronze, l'onglet Silver ouvre cinq étapes : **Contrat et modèle
+relationnel**, **Analyse approfondie**, **Migration et préparation**, **Résolution des
+anomalies**, puis **Rapport et revue**. Les guides `14_bronze_vers_silver_*` sont prioritaires
+pour cette couche. Le parcours historique par snapshots reste séparé.
+
+L'étape **Analyse approfondie** est accessible avant l'enregistrement du contrat.
+L'exploration Bronze utilise les valeurs déjà typées en Bronze, leurs erreurs de cast,
+les textes vides et les doublons exacts, sans appliquer de règle Silver ni modifier les
+données. Ses options et résultats restent en mémoire dans la page pendant la saisie du
+contrat. Après rechargement, cette exploration doit être relancée. La migration reste
+verrouillée jusqu'à l'enregistrement du contrat complet de toutes les tables et à une
+simulation Silver à jour ; une exploration Bronze ne remplace jamais cette simulation.
+
+La méthode **Recherche des valeurs manquantes** distingue les NULL observés et à la
+source, textes vides, espaces seuls, marqueurs explicitement déclarés et incompatibilités
+de conversion ou de contrat. Les catégories peuvent se recouper. Elle calcule les
+effectifs et pourcentages sur toutes les lignes, par groupe et par combinaison de
+colonnes concernées. Le formulaire permet de choisir les autres colonnes à comparer,
+les marqueurs textuels et la limite de consultation (1 à 200 lignes par groupe).
+Les exemples sont en lecture seule, paginés et affichent les valeurs du jeu analysé
+avec leur provenance, en respectant l'anonymisation Silver. Aucun marqueur ni traitement
+de remplacement n'est ajouté automatiquement au contrat.
+
+Le contrat [Silver v1](config/schema/silver.v1.schema.json) reprend les types PostgreSQL et
+de données de [Bronze v2](config/schema/bronze.v2.schema.json). Il déclare les projections,
+jointures, clés primaires et étrangères, conversions, unités, marqueurs d'absence,
+dérivations, règles et justifications. Chaque colonne source doit être utilisée ou
+explicitement exclue. Le périmètre des colonnes comparées pour les copies est explicite ;
+les conflits de clés sont soumis à la revue humaine. Les contrats YAML importables sont
+enregistrés sous `datas/ingestion/<modele>/_contracts/silver/` et dans la copie de version
+`datas/ingestion/<modele>/<version>/silver/contracts/`. Toute modification d'un contrat
+enregistré doit augmenter sa version sémantique. Après préparation, le contrat est figé.
+
+Aucune politique d'anonymisation n'est appliquée automatiquement. Chaque colonne reçoit
+une action justifiée : aucune, suppression de valeur (NULL), ou pseudonymisation HMAC-SHA256.
+Pour HMAC, le contrat contient une référence `INDUSENSE_ANON_...`, jamais le secret. Cette
+variable doit être fournie à l'environnement serveur de l'API (dans un override Docker
+local si nécessaire) ; écrire une variable dans `.env` sans la transmettre au conteneur
+ne suffit pas. Un secret absent bloque l'analyse. La pseudonymisation n'est pas présentée
+comme une anonymisation irréversible.
+
+Les diagnostics comprennent absences source et NULL de sortie séparés, incompatibilités,
+copies, conflits, histogrammes, IQR, MAD, z-score, fréquences rares, corrélations Pearson et
+Spearman avec effectifs, séries temporelles et nuages de points. Méthodes, groupes et
+paramètres restent modifiables ; les compteurs sont complets, les graphiques sont
+échantillonnés seulement selon le nombre de points demandé. Une méthode non applicable
+(MAD ou variance nulle, par exemple) est signalée. Aucun score statistique ne rejette une
+ligne automatiquement. NORM, STD, ENC et les imputations apprises pour un modèle sont
+réservés à Gold. Les imputations Silver autorisées sont une constante justifiée ou une
+propagation passée, limitée en durée et séparée par groupe et segment de fonctionnement.
+
+Le formulaire préremplit les paramètres uniquement après sélection de la table, de la
+colonne et de la méthode : histogramme 20 classes, IQR 1,5, MAD 3,5, z-score 3,
+fréquence rare 0,01, graphiques 500 points, consultation des valeurs manquantes 50 lignes
+par groupe. Ce sont des valeurs de départ éditables pour le diagnostic, sans effet sur
+les règles du contrat. Aucune colonne temporelle ou d'abscisse ni aucun marqueur
+d'absence n'est choisi automatiquement. Une valeur modifiée est conservée lors d'un
+changement de colonne ; changer de table ou de méthode réinitialise les paramètres.
+
+La revue du SQL précède toute création de `"<version>-silver"`. Les jobs persistants
+reprennent après redémarrage sans réinsérer une préparation déjà scellée. Les données
+typées, `_lineage`, `_quarantine`, `_decisions`, `_transformations` et `_receipt` sont dans
+ce schéma. Les contrats, exécutions et métriques sont également suivis dans `versionning`,
+sans écraser les métriques Bronze. Les corrections concernent Silver uniquement et sont
+revalidées contre les types et relations. Exclure le représentant d'un groupe de copies
+exclut aussi ses copies, sans laisser de copie pointant vers un représentant absent.
+
+Rapport, dictionnaire, manifeste et contrat sont conservés dans
+`datas/ingestion/<modele>/<version>/silver/artifacts/<run_id>/`. Chaque évolution du rapport
+conserve une copie identifiée par empreinte. Un export ZIP comprend le contrat, la migration,
+le manifeste, les rapports et les tables JSONL. La validation vérifie le schéma, ses relations,
+le sceau, la réconciliation des volumes et l'absence d'erreurs en attente avant le passage à
+`ingestion-gold`. Le dataset validé reste consultable en lecture seule.
+
+L'API de ce parcours est sous `/api/model-versions/{id}/silver/v2` : `contracts`, `analysis`,
+`migrations/generate`, `migrations/approve`, `executions`, `quarantine`, `tables`, `rows`,
+`export` et `validate`. La migration additive `0002_silver` conserve les données existantes.
 
 ### Stockage et analyse
 
@@ -277,7 +474,8 @@ Le catalogue central `bronze.ingestion_batches_log` conserve chaque tentative da
 des transactions séparées, même en cas de rollback. Les statuts sont RUNNING,
 SUCCESS, PARTIAL, FAILED ou SKIPPED. Les rapports JSON et dictionnaires, avec
 section `transformations`, sont conservés en base et publiés sous
-`artifacts/bronze/<batch_id>/`. Les dérivations futures y sont distinguées des
+`datas/ingestion/<modele>/<version>/bronze/artifacts/<batch_id>/` dans l’API
+(la CLI autonome sans modèle conserve `artifacts/bronze/<batch_id>/`). Les dérivations futures y sont distinguées des
 casts effectués. Une interruption de publication peut être réparée par rejeu sans
 duplication. La création de base est hors transaction ; une interruption entre sa
 création et l’enregistrement du lien peut laisser une base orpheline, jamais
@@ -493,3 +691,27 @@ exactement aux cellules absentes : 2 847 cellules CSV vides (894 températures,
 L’export ZIP disponible dans Nuxt contient les octets originaux, les contrats
 exacts, le JSON Schema, le manifeste d’empreintes et les rapports. Il peut être
 décompressé dans un dossier indépendant puis utilisé avec `--root` pour un rejeu.
+
+### Gestion et transfert des modèles
+
+La liste **Modèles** permet d’**importer un modèle**, d’**exporter** toutes les
+versions d’un modèle ou de le **supprimer**. Les dashboards du modèle et de ses
+versions donnent également accès à la suppression ciblée d’une version. La
+confirmation exige le nom exact du modèle ou `Version N`. Une suppression est
+bloquée tant qu’un traitement est en cours ou en attente. Les ressources utilisées
+par les autres modèles ou versions sont conservées.
+
+L’archive `.indusense.zip` contient le catalogue, les sources, contrats et rapports,
+ainsi que les tables natives Bronze/Silver/Gold déjà présentes. L’import vérifie
+les empreintes et les références avant de créer une copie indépendante, avec de
+nouveaux identifiants, dossiers et bases. Aucun modèle existant n’est écrasé et
+aucun script SQL/Python de l’archive n’est exécuté. Les secrets serveur restent
+externes à l’archive. Les préparations en cours demandent une nouvelle analyse
+et une nouvelle approbation ; les données Silver préparées et leur revue sont
+restaurées. Une base historique sans marqueur de propriété est conservée lors
+d’une suppression, avec un avertissement pour son nettoyage manuel.
+
+Routes : `GET /api/models/{id}/export`,
+`POST /api/models/import/preview`, `POST /api/models/import` (multipart : `file`,
+`name`), `DELETE /api/models/{id}` et `DELETE /api/model-versions/{id}` (JSON :
+`confirmation`). Limites : 512 Mio compressés, 4 Gio décompressés, 20 000 entrées.

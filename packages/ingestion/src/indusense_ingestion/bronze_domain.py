@@ -29,6 +29,7 @@ class SourceSchema:
 class ValidationIssue:
     location: str
     message: str
+    rule: int = 1
 
 
 class SourceInspectionError(ValueError):

@@ -22,8 +22,7 @@ const duration = (start?: string, end?: string | null) => start && end ? `${((Da
 </script>
 
 <template>
-  <UTabs :items="[{ label: 'Rapport d’ingestion', slot: 'report', value: 'report' }, { label: 'Revue', slot: 'review', value: 'review' }]" variant="link" class="w-full items-stretch" aria-label="Rapport et revue Bronze">
-    <template #report>
+  <div aria-label="Rapports d’ingestion Bronze">
       <div class="space-y-5 pt-4">
         <UAlert v-if="preparation.state === 'complete'" color="success" title="Bronze dataset validé" />
         <UAlert v-else-if="latest.some(batch => batch.status === 'FAILED')" color="error" title="L’ingestion comporte des échecs" description="Consulte les diagnostics. La validation reste bloquée tant que les lots requis et leurs rapports ne sont pas complets." />
@@ -48,7 +47,5 @@ const duration = (start?: string, end?: string | null) => start && end ? `${((Da
           </div>
         </UCard>
       </div>
-    </template>
-    <template #review><div class="pt-4"><BronzeSchemaReview v-if="preparation.database_name" :version-id="versionId" /><UEmpty v-else title="Aucune base disponible" /></div></template>
-  </UTabs>
+  </div>
 </template>

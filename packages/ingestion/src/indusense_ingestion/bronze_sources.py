@@ -31,8 +31,13 @@ class FilesystemSourceInspector:
         elif declared.parts[:2] == ('datas', 'ingestion'):
             relative = declared.relative_to('datas/ingestion')
         if relative is not None:
-            if len(relative.parts) != 4 or relative.parts[2] != 'inputs' or not relative.parts[1].isdigit():
-                raise SourceInspectionError('Une source ingérée doit être dans <modèle>/<version>/inputs/<fichier>')
+            # Les anciennes recettes scellées restent vérifiables sans réécrire leur empreinte.
+            legacy = len(relative.parts)==4 and relative.parts[2]=='inputs'
+            if legacy:
+                relocated=Path(relative.parts[0])/relative.parts[1]/'bronze/inputs'/relative.parts[3]
+                if (self.root/'datas/ingestion'/relocated).exists():relative=relocated
+            if not ((len(relative.parts)==5 and relative.parts[2:4]==('bronze','inputs')) or legacy) or not relative.parts[1].isdigit():
+                raise SourceInspectionError('Une source ingérée doit être dans <modèle>/<version>/bronze/inputs/<fichier>')
             path = (self.root / 'datas/ingestion' / relative).resolve()
             if '..' in relative.parts or not path.is_relative_to(self.root / 'datas/ingestion'):
                 raise SourceInspectionError('Le chemin source doit rester dans datas/ingestion')

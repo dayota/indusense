@@ -6,7 +6,7 @@ from uuid import UUID
 import yaml
 from fastapi import HTTPException
 from sqlalchemy import select
-from indusense_ingestion.contracts import read_config, validate_configuration
+from indusense_ingestion.contracts import read_config, validate_configuration,load_type_catalog
 from indusense_ingestion.ingestion import propose_contract
 
 from .. import catalog as db
@@ -36,7 +36,7 @@ def contract_catalog(engine, root):
         seen.add(canonical)
         options.append({"value": f"snapshot:{snapshot['id']}",
                         "label": f"{snapshot['contract']['dataset']} · {snapshot['filename']} · {snapshot['created_at']:%d/%m/%Y %H:%M}"})
-    types = read_config(root / "config/types.yaml")["types"]
+    types = load_type_catalog(root / "config/types.yaml")
     for file in staged:
         try:
             contract = parse_csv_contract(file["saved_yaml"], types)
@@ -51,7 +51,7 @@ def contract_catalog(engine, root):
 
 
 def resolve_contract(connection, entry, root):
-    types = read_config(root / "config/types.yaml")["types"]
+    types = load_type_catalog(root / "config/types.yaml")
     if entry.contract_yaml is not None:
         return parse_csv_contract(entry.contract_yaml, types)
     if entry.contract_mode == "generate":

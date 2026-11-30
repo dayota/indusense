@@ -78,7 +78,8 @@ class BronzeV2Tests(PostgresWorkflowCase):
         self.assertEqual(response.status_code, 200, response.text)
         state = response.json()
         self.assertEqual((state["status"], state["state"]), ("ingestion-bronze", "created"))
-        self.assertTrue(state["can_validate"])
+        self.assertFalse(state["can_validate"])
+        self.assertTrue(state['data_ready'])
         self.assertEqual(state["batches"][0]["status"], "PARTIAL")
         target = storage.version_engine(self.engine, self.target_name)
         try:
@@ -98,6 +99,7 @@ class BronzeV2Tests(PostgresWorkflowCase):
         self.assertEqual(again.status_code, 200, again.text)
         self.assertEqual(again.json()["batches"][0]["status"], "SKIPPED")
         self.assertEqual(again.json()["dataset"]["valid"], 4)
+        self.assertEqual(self.client.post(self.base+'/deep-analysis',json={}).status_code,200)
         result = self.client.post(self.base + "/validate")
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["status"], "ingestion-silver")
@@ -136,6 +138,7 @@ class BronzeV2Tests(PostgresWorkflowCase):
     def test_model_database_is_shared_but_version_schemas_and_metrics_are_isolated(self):
         self.stage(); self.save(); self.assertEqual(self.create().status_code, 200)
         first_version = self.version
+        self.assertEqual(self.client.post(self.base+'/deep-analysis',json={}).status_code,200)
         self.assertEqual(self.client.post(self.base + '/validate').status_code, 200)
         response = self.client.post(f'/api/models/{self.model["id"]}/versions', json={'preparation': True})
         self.assertEqual(response.status_code, 201, response.text)
@@ -244,7 +247,7 @@ class BronzeV2Tests(PostgresWorkflowCase):
         from indusense_ingestion import bronze_engine as loader
         from indusense_ingestion.bronze_sources import source_spec
         root = Path(__file__).resolve().parents[3]
-        configs, recipes, inspector = configuration(root, None)
+        configs, recipes, inspector = configuration(root, sorted((root/'packages/ingestion/tests/fixtures/bronze').glob('*.yml')))
         storage.create_database(self.engine, self.target_name)
         target = storage.version_engine(self.engine, self.target_name)
         expected = {'telemetry': 135626, 'releves_incidents': 1245, 'machine': 15, 'maintenance': 115}
@@ -356,7 +359,8 @@ class BronzeV2Tests(PostgresWorkflowCase):
         response = self.create()
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()['dataset']['valid'], 130)
-        self.assertTrue(response.json()['can_validate'])
+        self.assertFalse(response.json()['can_validate'])
+        self.assertTrue(response.json()['data_ready'])
         self.assertEqual({table['name']: table['rows'] for table in response.json()['dataset']['tables']}, {'machine': 15, 'maintenance': 115})
         for table in response.json()['dataset']['tables']:
             self.assertNotIn('created_at', table['columns'])
@@ -367,7 +371,7 @@ class BronzeV2Tests(PostgresWorkflowCase):
         self.assertEqual(response.status_code, 200, response.text)
         file = self.state()['files'][0]
         self.assertEqual(self.client.get(self.base + '/contracts/catalogue').json(), [])
-        directory = (self.root / self.state()['archive_directory']).parent / '_contracts'
+        directory = (self.root / self.state()['archive_directory']).parent / '_contracts/bronze'
         directory.mkdir(parents=True)
         for name in ('machine', 'maintenance'):
             (directory / (name + '.yml')).write_bytes((self.root / 'config/bronze' / (name + '.yml')).read_bytes())
@@ -393,7 +397,8 @@ class BronzeV2Tests(PostgresWorkflowCase):
         response = self.create()
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()['dataset']['valid'], 4)
-        self.assertTrue(response.json()['can_validate'])
+        self.assertFalse(response.json()['can_validate'])
+        self.assertTrue(response.json()['data_ready'])
         self.assertEqual(response.json()['batches'][0]['status'], 'SKIPPED')
 
     def test_export_preserves_source_bytes_exact_recipes_and_can_be_validated_offline(self):

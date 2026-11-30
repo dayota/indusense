@@ -192,7 +192,6 @@ onMounted(() => { void perform(async () => {
   <div id="contrats-yaml" class="flex min-h-0 flex-1 scroll-mt-4 flex-col gap-5">
     <UAlert v-if="failure" color="error" variant="subtle" :description="failure" role="alert" />
     <UAlert v-if="notice" color="success" variant="subtle" :description="notice" role="status" />
-    <UAlert v-if="readonly && state" color="info" variant="subtle" title="Consultation seule" description="Les fichiers, contrats et colonnes sont figés après la création du Bronze. Tu peux revenir sur chaque étape pour les consulter." />
     <div id="table-tampon" class="shrink-0 scroll-mt-4"><UTabs :model-value="step" :items="steps" :content="false" variant="link" :ui="{ list: 'overflow-x-auto justify-start' }" aria-label="Étapes du formulaire Bronze" @update:model-value="value => go(String(value))" /></div>
     <Transition :name="direction === 'forward' ? 'step-forward' : 'step-backward'" mode="out-in">
       <div :key="step" class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-1 pb-1 pt-2" role="tabpanel" :aria-label="steps.find(item => item.value === step)?.label">

@@ -299,8 +299,8 @@ class IngestionFailure(ValueError):
         super().__init__(report["error"])
 
 
-def write_artifacts(root, report, dictionary):
-    directory = Path(root) / "artifacts/bronze" / report["batch_id"]
+def write_artifacts(root, report, dictionary, *, directory=None):
+    directory = Path(directory) if directory is not None else Path(root) / "artifacts/bronze" / report["batch_id"]
     directory.mkdir(parents=True, exist_ok=True)
     for name, content in (("ingestion-report.json", report), ("data-dictionary.json", dictionary)):
         path = directory / name

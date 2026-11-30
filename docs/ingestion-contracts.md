@@ -163,6 +163,20 @@ dans le moteur Python. Elles ne sont pas exécutées pendant l'ingestion Bronze.
 et leur persistance dans le parcours Nuxt Silver ne sont pas encore raccordés à ce moteur ;
 le parcours Silver historique conserve son comportement existant.
 
+Le parcours relationnel `/silver/v2` utilise maintenant un contrat global
+`silver-<version>.yml`, éditable table par table dans Nuxt. Il exécute les fusions,
+les conversions ordonnées, les jointures avec périodes de validité, la déduplication
+des copies confirmées, la qualification et les estimations constantes ou temporelles
+explicitement bornées. Les scalers, encodages et imputations apprises pour un modèle
+restent réservés au palier Entraînement, après constitution du Gold et de ses partitions.
+
+Les analyses exploratoires et les analyses du Silver retenu sont persistantes.
+Les questions métier, réponses et suppressions justifiées sont exportables et
+réimportables en JSON, Markdown ou PDF remplissable ; elles ne bloquent pas la validation.
+La validation Silver exige la résolution de la quarantaine et des volumes réconciliés,
+puis conserve les empreintes des tables finales dans `final-seal.json`. Gold vérifiera
+ce sceau avant de lire ses sources. Un changement des données finales invalide cette lecture.
+
 Chaque déclaration peut ajouter `parameters`. La méthode est toujours explicite : aucune
 stratégie métier, aucun seuil ni ordre ordinal n'est choisi par défaut. Un ancien contrat peut
 rester déclaratif en Bronze sans ces paramètres, mais son exécution est alors refusée.

@@ -141,6 +141,10 @@ def load_type_catalog(types_path, *, required_types=None):
         if options["converter"] in ("datetime", "datetime_utc"):
             if not options.get("format") or any(s in statistics for s in ("mean", "median")):
                 raise ValueError("Un type temporel exige un format et accepte seulement min/max")
+    # Les contrats historiques restent lisibles avec le catalogue logique Bronze v2.
+    types=dict(types)
+    for legacy,current in {'IDENTITY':'IDENTIFIER','FLOAT':'NUMBER','DATETIME':'TIMESTAMP','DATETIME_UTC':'TIMESTAMPTZ'}.items():
+        if legacy not in types and current in types:types[legacy]=dict(types[current])
     required = set(required_types) if required_types is not None else {"TEXT", "IDENTITY", "INTEGER", "FLOAT", "DATE", "TIME", "DATETIME"}
     if not required <= types.keys():
         raise ValueError(f"Types requis absents du catalogue : {sorted(required - types.keys())}")

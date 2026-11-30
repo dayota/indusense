@@ -55,10 +55,29 @@ transporte les papiers vers le scanner et son tapis roulant. Une reconnexion ret
 l'exécution en cours. Après interruption du serveur, la demande persistée est rejouée avec
 les mêmes révisions ; les sceaux empêchent une réinsertion des données déjà chargées.
 
-L'étape 5 comporte **Rapport d'ingestion** (métriques, lots, diagnostics et dictionnaire) et
-**Revue** (structure et contenu paginé de toutes les tables du schéma Bronze sélectionné,
-logs compris, en lecture seule). **Valider le bronze dataset** vérifie les sceaux et les
-rapports avant de faire passer la version à `ingestion-silver`. Les bases historiques
+L'étape 5, **Rapports d'ingestion**, affiche directement les métriques, lots, diagnostics et
+dictionnaires, sans sous-onglet de revue. L'étape 6, **Analyse approfondie**, étudie toutes
+les tables et colonnes : valeurs distinctes brutes et typées, NULL, incompatibilités de
+conversion, doublons exacts, fréquences rares et IQR/MAD/z-score pour les colonnes numériques.
+Les paramètres sont proposés et modifiables avant lancement. Les observations produisent
+des questions à discuter avec l'équipe métier, sans correction ni exclusion automatique.
+
+Après analyse, seules les descriptions des colonnes et les déclarations `derived_columns`
+peuvent être ajoutées, modifiées ou supprimées **sans changer la version du contrat**.
+Ces enrichissements sont enregistrés séparément de la recette ingérée ; `saved_yaml`, les
+sceaux et les hashes d'ingestion restent intacts. Les contrats effectifs de la version et
+du modèle sont publiés avec leurs enrichissements. La recette originale est conservée
+dans `bronze/artifacts/ingested-contracts/`. Silver reprend les descriptions et déclarations
+enrichies. Les versions déjà sorties de Bronze restent en consultation seule.
+
+L'étape 7, **Rapports finaux**, rassemble les résultats détaillés, questions métier et
+contrats enrichis, avec téléchargement Markdown/JSON. Les fichiers sont conservés dans
+`bronze/artifacts/analyses/<id_analyse>/` et `bronze/artifacts/final-reports/` sous le dossier
+de version. **Valider le bronze dataset** est uniquement proposé à cette étape : il exige
+les sceaux et rapports d'ingestion ainsi qu'une analyse approfondie à jour, puis revérifie
+l'empreinte du contenu Bronze avant le passage à `ingestion-silver`. Les questions métier
+restent des propositions de discussion, sans nouvelle obligation de réponse dans l'UI.
+Les bases historiques
 séparées par version restent consultables ; aucune relocalisation automatique de leurs données.
 
 Le catalogue de contrôle conserve également la file d'exécution et les journaux : les échecs
@@ -146,6 +165,30 @@ Les règles 7 et 8 sont celles qui rattrapent les erreurs réelles du dépôt : 
 `duration_hours`, et `is_active` / `created_at` / `updated_at` présentes au `CREATE TABLE` mais
 absentes de l'`INSERT` (leurs valeurs viendraient d'un `DEFAULT`, donc d'un élément qui **n'est pas
 dans le fichier**).
+
+### Résultats par fichier dans Nuxt
+
+Dans l'étape **2. Contrats** du palier Bronze, chaque fichier dispose d'un sous-onglet
+**Validation**, à côté de **Contrat**. **Lancer la validation** contrôle les contrats affichés,
+y compris ceux qui ne sont pas encore sauvegardés, contre les sources originales archivées.
+Pour un SQL, les contrats de toutes ses tables sont contrôlés ensemble. La règle 10 tient
+compte des contrats de tous les fichiers de la version.
+
+Chaque règle affiche une coche verte si elle réussit ou une croix rouge si elle échoue,
+avec les diagnostics et leurs pointeurs. Un contrôle bloqué par un JSON Schema invalide ou
+une source illisible est identifié comme non exécuté ; les contrôles SQL 8 et 9 sont sans
+objet pour un CSV. Aucun résultat réussi n'est supposé pour une règle non exécutée.
+
+Le dernier rapport est conservé sous
+`datas/ingestion/<modele>/<version>/bronze/artifacts/validations/<id_fichier>.json`.
+Il est rechargé à la réouverture et signalé comme obsolète si les contrats, les sources,
+le schéma ou les validateurs changent. **Relancer la validation** est autorisé uniquement
+si les contrats ont changé ou si la précédente validation a échoué (ou est incomplète).
+Après un succès avec des contrats inchangés, le bouton est désactivé et l'API refuse
+également la relance. Une modification des contrats d'un autre fichier compte aussi,
+car elle peut affecter le contrôle d'unicité des tables cibles.
+Cette action ne charge aucune donnée, ne modifie pas les contrats et ne change pas le
+statut du modèle. Les validations obligatoires des étapes suivantes restent exécutées.
 
 ---
 

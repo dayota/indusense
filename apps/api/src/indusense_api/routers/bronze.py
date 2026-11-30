@@ -9,12 +9,48 @@ from sqlglot.errors import SqlglotError
 from yaml import YAMLError
 
 from ..schemas import PreparationContractLoad, PreparationContractSave, PreparationCreate, SilverResolutionInput, MigrationApproval, SqlInspectionInput
+from ..schemas import BusinessAnswersInput
 from ..services import preparation, bronze_dataset, bronze_v2, source_archive, bronze_execution
 from .. import catalog as db
 from sqlalchemy import select
 from ..services.analysis import MAX_BODY_BYTES, MAX_FILES, MAX_MANIFEST_BYTES
 from .workflow import receive_batch, upload_entries
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel,ConfigDict,Field
+from ..services import bronze_validation
+from ..services import bronze_assessment
+from ..services import bronze_questions
+from ..services import bronze_suggestions
+from ..services import execution_logs
+from fastapi.responses import Response
+import json
+
+
+class ValidationFileInput(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    id:UUID
+    configs:list[dict]=Field(min_length=1)
+
+
+class ValidationInput(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    files:list[ValidationFileInput]=Field(min_length=1,max_length=10)
+
+
+class DeepAnalysisInput(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    options:dict=Field(default_factory=dict)
+    table:str|None=None
+
+
+class AnalysisSuggestionsInput(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    table:str=Field(min_length=1)
+
+
+class EnrichmentInput(ValidationInput):
+    revision:int=Field(ge=0)
+
 
 router = APIRouter(prefix="/api/model-versions/{version_id}/bronze", tags=["préparation bronze"])
 
@@ -119,6 +155,19 @@ def load_contracts(version_id: UUID, data: PreparationContractLoad, request: Req
         return bronze_v2.load_contracts(request.app.state.engine, version_id, data, request.app.state.resource_root)
     except (ValueError, TypeError, SqlglotError, YAMLError, csv.Error) as error:
         raise invalid(error) from None
+
+
+@router.get('/contracts/validations')
+def validation_reports(version_id:UUID,request:Request):
+    return bronze_validation.read_reports(request.app.state.engine,version_id,request.app.state.resource_root)
+
+
+@router.post('/files/{file_id}/validate',max_body_size=MAX_MANIFEST_BYTES*6)
+def validate_contract_file(version_id:UUID,file_id:UUID,data:ValidationInput,request:Request):
+    try:
+        return bronze_validation.validate_file(request.app.state.engine,version_id,file_id,data.files,request.app.state.resource_root)
+    except (ValueError,TypeError,SqlglotError,YAMLError,csv.Error) as error:raise invalid(error) from None
+    except OSError:raise HTTPException(503,'Impossible de conserver le rapport de validation') from None
 
 
 @router.post("/contracts/save", max_body_size=MAX_MANIFEST_BYTES * 6)
@@ -226,6 +275,82 @@ def approve_migration(version_id: UUID, data: MigrationApproval, request: Reques
 @router.post("/validate")
 def validate(version_id: UUID, request: Request):
     return bronze_v2.validate(request.app.state.engine, version_id)
+
+
+@router.get('/deep-analysis')
+def deep_analysis_state(version_id:UUID,request:Request):
+    return bronze_assessment.workspace(request.app.state.engine,version_id,request.app.state.resource_root)
+
+
+@router.post('/deep-analysis')
+def deep_analysis(version_id:UUID,data:DeepAnalysisInput,request:Request):
+    try:
+        with execution_logs.track(request.app.state.engine,version_id,'bronze','Analyse approfondie Bronze : lecture des données scellées et calcul des diagnostics.'):
+            return bronze_assessment.run(request.app.state.engine,version_id,data.options,request.app.state.resource_root,table_name=data.table)
+    except (ValueError,TypeError,KeyError) as error:raise invalid(error) from None
+    except OSError:raise HTTPException(503,'Le rapport détaillé Bronze ne peut pas être conservé') from None
+
+
+@router.post('/deep-analysis/suggestions')
+def analysis_suggestions(version_id:UUID,data:AnalysisSuggestionsInput,request:Request):
+    try:
+        with execution_logs.track(request.app.state.engine,version_id,'bronze','Profilage Bronze : calcul des propositions de réglages.'):
+            return bronze_suggestions.suggest(request.app.state.engine,version_id,data.table)
+    except (ValueError,TypeError,KeyError) as error:raise invalid(error) from None
+
+
+@router.post('/contract-enrichment',max_body_size=MAX_MANIFEST_BYTES*6)
+def contract_enrichment(version_id:UUID,data:EnrichmentInput,request:Request):
+    try:return bronze_assessment.enrich(request.app.state.engine,version_id,data.files,data.revision,request.app.state.resource_root)
+    except (ValueError,TypeError,KeyError) as error:raise invalid(error) from None
+    except OSError:raise HTTPException(503,'Les contrats enrichis ne peuvent pas être publiés') from None
+
+
+@router.get('/deep-analysis/export')
+def deep_report_export(version_id:UUID,request:Request,format:Literal['md','json']='md'):
+    state=bronze_assessment.workspace(request.app.state.engine,version_id,request.app.state.resource_root)
+    if not state['ready']:raise HTTPException(409,'Une analyse approfondie à jour est requise')
+    content=state['markdown'] if format=='md' else json.dumps({'report':state['report'],'contracts':state['files'],'revision':state['revision']},ensure_ascii=False,indent=2)
+    return Response(content,media_type='text/markdown' if format=='md' else 'application/json',headers={'Content-Disposition':f'attachment; filename="bronze-final-{version_id}.{format}"'})
+
+
+@router.post('/questions/answers',max_body_size=2*1024*1024)
+def save_business_answers(version_id:UUID,data:BusinessAnswersInput,request:Request):
+    try:return bronze_questions.save(request.app.state.engine,version_id,data,request.app.state.resource_root)
+    except (ValueError,TypeError,KeyError) as error:raise invalid(error) from None
+
+
+@router.get('/questions/export')
+def export_business_questions(version_id:UUID,request:Request,format:Literal['json','pdf','md']='json'):
+    content=bronze_questions.document(request.app.state.engine,version_id,request.app.state.resource_root)
+    if format=='md':
+        from ..services.business_questions_markdown import export as markdown_export
+        return Response(markdown_export(content),media_type='text/markdown',headers={'Content-Disposition':f'attachment; filename="bronze-questions-{version_id}.md"'})
+    if format=='pdf':
+        from ..services.business_questions_pdf import export as pdf_export
+        return Response(pdf_export(content),media_type='application/pdf',headers={'Content-Disposition':f'attachment; filename="bronze-questions-{version_id}.pdf"'})
+    return Response(json.dumps(content,ensure_ascii=False,indent=2),media_type='application/json',headers={'Content-Disposition':f'attachment; filename="bronze-questions-{version_id}.json"'})
+
+
+@router.get('/questions/{question_id}/samples')
+def business_question_samples(version_id:UUID,question_id:str,request:Request,limit:Annotated[int,Query(ge=1,le=100)]=20):
+    return bronze_questions.samples(request.app.state.engine,version_id,question_id,limit)
+
+
+@router.post('/questions/import',max_body_size=3*1024*1024)
+async def import_business_answers(version_id:UUID,request:Request,file:UploadFile):
+    content=await file.read(2*1024*1024+1)
+    if len(content)>2*1024*1024:raise HTTPException(413,'Fichier limité à 2 Mo')
+    try:
+        if content.startswith(b'%PDF-'):
+            from ..services.business_questions_pdf import read as read_pdf
+            value=read_pdf(content)
+        elif (file.filename or '').lower().endswith(('.md','.markdown')) or content.lstrip().startswith(b'# InduSense'):
+            from ..services.business_questions_markdown import read as read_markdown
+            value=read_markdown(content)
+        else:value=json.loads(content)
+        return bronze_questions.import_answers(request.app.state.engine,version_id,value,request.app.state.resource_root)
+    except (ValueError,TypeError,KeyError,UnicodeError) as error:raise invalid(error) from None
 
 
 @router.get("/export")

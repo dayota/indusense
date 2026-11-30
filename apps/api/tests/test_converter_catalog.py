@@ -19,10 +19,13 @@ class ConverterCatalogTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         shutil.copytree(ROOT / "config", self.root / "config")
+        from indusense_ingestion.converter_catalog import build_converter_catalog
+        (self.root/'config/converters.yaml').write_text(yaml.safe_dump(build_converter_catalog(self.root/'config/types.yaml')))
         self.engine = MagicMock()
         self.client = TestClient(create_app(engine=self.engine, resource_root=self.root))
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
+        self.engine.reset_mock()
 
     def test_api_lists_only_runtime_converters_and_their_types_without_database_access(self):
         response = self.client.get("/api/converters")

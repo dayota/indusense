@@ -18,6 +18,10 @@ def configuration(root, files):
     from .bronze_contracts import parse_contracts, validate_or_raise
     from .bronze_sources import FilesystemSourceInspector
     paths = files or sorted((root / "config/bronze").glob("*.yml"))
+    if not paths and not files:
+        paths=sorted((root/'datas/ingestion').glob('*/*/bronze/contracts/*.yml'))
+        if len({path.parent for path in paths})>1:
+            raise ValueError('Plusieurs versions de modèle présentes : préciser les fichiers contrats de la version à traiter')
     if not paths: raise ValueError("Aucun contrat Bronze v2 trouvé")
     configs, recipes = [], []
     for path in paths:

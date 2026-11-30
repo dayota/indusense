@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import type { PreparationFile } from '~/types/bronze'
 import type { ContractEditor, ContractEditorFile, ContractEditorResponse } from '~/types/contract'
+import type { BronzeValidationReport } from '~/types/bronze-validation'
 const props = defineProps<{ versionId: string; files: PreparationFile[]; readonly: boolean }>()
 const emit = defineEmits<{ saved: []; dirty: [value: boolean]; working: [value: boolean] }>()
 const baseURL = useApiBase()
 const prefix = computed(() => `/model-versions/${props.versionId}/bronze`)
 const editors = ref<ContractEditorFile[]>([])
+const validationReports=ref<Record<string,BronzeValidationReport|null>>({})
+const validationContext=computed(()=>editors.value.map(file=>({id:file.id,sha256:props.files.find(source=>source.id===file.id)?.sha256 ?? '',configs:file.editors.map(editor=>editor.config)})).sort((left,right)=>left.id.localeCompare(right.id)))
 const selectedFileId = ref('')
 const selectedTables = ref<Record<string, string>>({})
 watch(() => editors.value.map(file => ({ id: file.id, tables: file.editors.flatMap(editor => editor.table ? [editor.table] : []) })), (files) => {
@@ -54,6 +57,8 @@ function load() { return perform(async () => {
     if (source) settings.value[file.id] = { encoding: source.encoding, delimiter: source.field_delimiter ?? ',', row_delimiter: source.row_delimiter ?? '\n' }
   }
   emit('dirty', result.files.some(file => !file.saved || file.editors.some(editor => !editor.existing)))
+  try { validationReports.value=(await $fetch<{files:Record<string,BronzeValidationReport|null>}>(`${prefix.value}/contracts/validations`,{baseURL})).files }
+  catch { failure.value='Les contrats sont chargés, mais les résultats de validation sont indisponibles.' }
 }) }
 function save(notify = true) { return perform(async () => {
   const files = editors.value.map(file => {
@@ -153,6 +158,8 @@ onMounted(() => { void load() })
       <div class="min-w-0 space-y-5">
         <UCard v-for="file in props.files" v-show="selectedFileId === file.id" :key="file.id">
           <template #header><h2>{{ file.filename }}</h2></template>
+          <UTabs :items="[{label:'Contrat',slot:'contract'},{label:'Validation',slot:'validation'}]" :unmount-on-hide="false" variant="link">
+          <template #contract>
           <div class="space-y-5">
             <div v-if="!readonly && showFileSettings(file.id)" class="flex flex-wrap items-end gap-3">
               <UFormField label="Encodage du fichier"><UInput v-model="settings[file.id]!.encoding" :disabled="busy" @update:model-value="fileSettingsChanged(file.id)" /></UFormField>
@@ -166,6 +173,9 @@ onMounted(() => { void load() })
               <BronzeContractForm v-model="editor.config" :column-types="types" :operations="operations" :timezones="timezones" :silver-types="silverTypes" :postgres-types="postgresTypes" :source-fields="showSourceFields(file.id, editor)" :disabled="busy || readonly || (editor.existing && !editor.editing)" @dirty="formChanged(file.id, editor)" />
             </div>
           </div>
+          </template>
+          <template #validation><BronzeContractValidation :version-id="versionId" :file-id="file.id" :context="validationContext" :report="validationReports[file.id] ?? null" :disabled="busy" @working="emit('working',$event)" /></template>
+          </UTabs>
         </UCard>
       </div>
     </div>

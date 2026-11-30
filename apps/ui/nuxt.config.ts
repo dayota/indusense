@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+
 export default defineNuxtConfig({
   modules: ['@nuxt/ui'],
   css: ['~/assets/css/main.css'],
@@ -10,6 +12,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-11-26',
   devtools: { enabled: false },
   runtimeConfig: {
+    documentationRoot: fileURLToPath(new URL('../../docs', import.meta.url)),
     apiBase: 'http://api:8000/api',
     public: { apiBase: '/api' },
   },

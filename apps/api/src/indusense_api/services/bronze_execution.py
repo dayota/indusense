@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from .. import catalog as db
 from ..schemas import PreparationCreate
-from . import bronze_v2, model_database
+from . import bronze_v2, model_database, execution_logs
 from .preparation import exact_files
 from .workflow import locked_version
 
@@ -37,6 +37,7 @@ def enqueue(engine, version_id, data):
         execution_id = uuid4()
         connection.execute(db.bronze_executions.insert().values(id=execution_id, model_version_id=version_id,
             status="QUEUED", phase="En attente du chargement", body=data.model_dump(mode="json")))
+        execution_logs.append(connection, version_id, 'bronze', execution_id, 'Chargement accepté, en attente du worker.', 'QUEUED')
         return execution_id
 
 
@@ -56,6 +57,7 @@ def run(engine, root, execution_id):
                 if status in ("SUCCESS", "FAILED"): values["completed_at"] = sa.func.now()
                 with engine.begin() as connection:
                     connection.execute(db.bronze_executions.update().where(db.bronze_executions.c.id == execution_id).values(**values))
+                    execution_logs.append(connection, version_id, 'bronze', execution_id, phase, status)
 
             try:
                 update("Vérification de la préparation")

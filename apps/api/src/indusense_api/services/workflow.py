@@ -2,6 +2,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 
 from .. import catalog as db
@@ -81,6 +82,7 @@ def create_model(engine, data):
 
 def create_version(engine, model_id, data):
     with engine.begin() as connection:
+        connection.execute(text('SELECT pg_advisory_xact_lock(hashtextextended(:key,0))'), {'key': 'model:' + str(model_id)})
         model = connection.execute(
             select(db.models).where(db.models.c.id == model_id).with_for_update()
         ).first()
@@ -108,11 +110,11 @@ def create_version(engine, model_id, data):
                 .all()
             )
         number = (
-            connection.scalar(
+            (connection.scalar(
                 select(func.max(db.model_versions.c.number)).where(
                     db.model_versions.c.model_id == model_id
                 )
-            )
+            ) or 0)
             + 1
         )
         version_id = uuid4()
@@ -149,7 +151,13 @@ def create_version(engine, model_id, data):
             from .preparation import clone_draft
             clone_draft(connection, data.from_version_id, version_id)
         if not connection.scalar(select(db.preparations.c.model_version_id).where(db.preparations.c.model_version_id == version_id)):
-            connection.execute(db.preparations.insert().values(model_version_id=version_id))
+            previous_directory = connection.scalar(select(db.preparations.c.archive_directory)
+                .join(db.model_versions, db.model_versions.c.id == db.preparations.c.model_version_id)
+                .where(db.model_versions.c.model_id == model_id, db.preparations.c.archive_directory.is_not(None))
+                .order_by(db.model_versions.c.number.desc()).limit(1))
+            from pathlib import PurePosixPath
+            directory = str(PurePosixPath(previous_directory).parent / str(number)) if previous_directory else None
+            connection.execute(db.preparations.insert().values(model_version_id=version_id, archive_directory=directory))
     from .model_database import synchronize
     synchronize(engine, version_id)
     return {

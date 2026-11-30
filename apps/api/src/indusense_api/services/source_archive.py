@@ -42,9 +42,15 @@ def version_directory(connection, version, root):
     return relative
 
 
+def stage_directory(directory, stage, area):
+    if stage not in ('bronze','silver','gold') or area not in ('contracts','artifacts','inputs'):
+        raise ValueError('Étape ou catégorie de stockage invalide')
+    return str(Path(directory) / stage / area)
+
+
 def input_path(directory, filename):
     """Emplacement unique des sources dans un dossier de version."""
-    return str(Path(directory) / 'inputs' / filename)
+    return str(Path(stage_directory(directory,'bronze','inputs')) / filename)
 
 
 def digest(stream):
@@ -56,7 +62,7 @@ def digest(stream):
 
 def open_original(root, archive):
     path = checked_path(root, archive["path"])
-    if path.parent.name != 'inputs' or path.name != archive['filename']:
+    if path.parent.name != 'inputs' or path.parent.parent.name != 'bronze' or path.name != archive['filename']:
         raise HTTPException(409, "Une source téléversée doit être stockée dans le dossier inputs")
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)

@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import type { TableColumn, TimelineItem } from '@nuxt/ui'
-import type { Model, Dataset, Snapshot, VersionDetail, UploadResult, Summary } from '~/types/workflow'
+import type { Dataset, Snapshot, VersionDetail, UploadResult, Summary } from '~/types/workflow'
 import type { BronzePreparation } from '~/types/bronze'
+import { findModelVersion,isModelStage,stageAccessible,stageForStatus } from '~/utils/model-navigation'
+const props=defineProps<{compact?:boolean}>()
+const emit=defineEmits<{notice:[value:{title:string;description:string}|null];reportLayout:[natural:boolean]}>()
 
 // L’exposition doit précéder les await du setup pour les actions de la barre d’outils.
 defineExpose({ openNewModel, openJournal, openSection })
 
 const baseURL = useApiBase()
-const { data: models, error: modelsError, refresh: refreshModels } = await useFetch<Model[]>('/models', { baseURL, default: () => [] })
+const { data: models, error: modelsError, refresh: refreshModels } = await useModelCatalog()
 const { data: contracts, refresh: refreshContracts } = await useFetch<{ label: string; value: string }[]>('/contracts/catalogue', { baseURL, default: () => [] })
 const route = useRoute()
 const router = useRouter()
 const modelId = ref(typeof route.query.modele === 'string' ? route.query.modele : '')
-const versionId = ref(models.value.find(model => model.id === modelId.value)?.versions[0]?.id ?? '')
+function versionForModel(id:string){return findModelVersion(models.value.find(model=>model.id===id)?.versions ?? [],route.query.version)?.id ?? ''}
+const versionId = ref(versionForModel(modelId.value))
 const detail = ref<VersionDetail | null>(null)
 const bronzePreparation = ref<BronzePreparation | null>(null)
 const bronzeWizard = ref<{ openStep: (step: number) => void } | null>(null)
@@ -37,17 +41,47 @@ const selectedTable = ref('')
 const preview = ref<{ row_number: number; data: Record<string, unknown> }[]>([])
 const previewLoading = ref(false)
 const newModelOpen = ref(route.query.nouveau === '1')
-const newVersionOpen = ref(false)
+const newVersionOpen = ref(route.query.nouvelle_version==='1')
 const historyOpen = ref(false)
 const historyLoading = ref(false)
 const journalOpen = ref(false)
 const journalLoading = ref(false)
-const activeStep = ref('bronze')
+const requestedStage=computed(()=>isModelStage(route.query.palier) ? route.query.palier : null)
+const activeStep = ref(requestedStage.value ?? 'bronze')
 const silverWorkspace = ref<{ openContracts: () => void } | null>(null)
+const goldAvailable = computed(() => ['ingestion-gold','training','challenger','champion'].includes(detail.value?.status ?? ''))
+const stageNotice = computed(() => {
+  if (!detail.value) return null
+  if (activeStep.value === 'bronze' && (bronzePreparation.value?.readonly ?? !bronzeEditable.value)) {
+    if (bronzePreparation.value?.protocol !== 1 && !detail.value.read_only && ['ingestion-bronze','ingestion-silver'].includes(detail.value.status)) return { title: 'Structure Bronze figée', description: 'Les sources et la structure sont figées. Seules les colonnes dérivées peuvent être modifiées à l’étape 6, jusqu’à la création du dataset Silver.' }
+    return { title: 'Consultation seule', description: bronzePreparation.value?.protocol === 1 ? 'Les fichiers, contrats et colonnes sont figés après la création du Bronze. Tu peux revenir sur chaque étape pour les consulter.' : 'Cette version a quitté Bronze. Les corrections et transformations métier sont réalisées en Silver.' }
+  }
+  if ((activeStep.value === 'silver' && (detail.value.status !== 'ingestion-silver' || detail.value.read_only)) || (activeStep.value === 'gold' && (detail.value.status !== 'ingestion-gold' || detail.value.read_only)) || (activeStep.value==='training' && (detail.value.status!=='training' || detail.value.read_only)) || (activeStep.value==='promotion' && detail.value.read_only)) return { title: 'Consultation seule', description: 'Cette version est figée. Crée une nouvelle version du modèle pour modifier sa préparation.' }
+  return null
+})
+watch(stageNotice,value=>emit('notice',value),{immediate:true})
 const workflowSteps = computed(() => [
   { label: 'Bronze', icon: 'i-lucide-database', value: 'bronze', slot: 'bronze' },
-  ...(!wizardMode.value || bronzePreparation.value?.state === 'complete' ? [{ label: 'Silver', icon: 'i-lucide-layers', value: 'silver', slot: 'silver' }] : []),
+  ...(!wizardMode.value || bronzePreparation.value?.state === 'complete' || (detail.value && detail.value.status!=='ingestion-bronze') ? [{ label: 'Silver', icon: 'i-lucide-layers', value: 'silver', slot: 'silver' }] : []),
+  ...(goldAvailable.value ? [{label:'Gold',icon:'i-lucide-sparkles',value:'gold',slot:'gold'}] : []),
+  ...(['training','challenger','champion'].includes(detail.value?.status ?? '') ? [{label:'Entraînement',icon:'i-lucide-brain-circuit',value:'training',slot:'training'}] : []),
+  ...(['challenger','champion'].includes(detail.value?.status ?? '') ? [{label:'Promotion',icon:'i-lucide-trophy',value:'promotion',slot:'promotion'}] : []),
 ])
+watch([requestedStage,workflowSteps],()=>{
+  const requested=requestedStage.value
+  if(!requested)return
+  const resolved=detail.value && !stageAccessible(requested,detail.value.status) ? stageForStatus(detail.value.status) : requested
+  if(workflowSteps.value.some(stage=>stage.value===resolved)){
+    activeStep.value=resolved
+    if(resolved!==requested)void selectLocation(resolved)
+  }
+},{flush:'post'})
+async function selectLocation(stage?:string){
+  await nextTick()
+  if(!modelId.value || !versionId.value)return
+  const selectedVersion=selectedModel.value?.versions.find(version=>version.id===versionId.value)
+  await router.replace({path:'/modeles',query:{...route.query,modele:modelId.value,version:versionId.value,palier:stage ?? (selectedVersion ? stageForStatus(selectedVersion.status):'bronze')},hash:''})
+}
 const files = computed({ get: () => queue.value.map(entry => entry.file), set: (value: File[] | null | undefined) => chooseFiles(value ?? []) })
 const selectedModel = computed(() => models.value.find(model => model.id === modelId.value))
 const format = (value: string) => new Date(value).toLocaleString('fr-FR')
@@ -76,15 +110,16 @@ async function loadDetail() {
 async function silverUpdated() {
   await Promise.all([refreshModels(), refreshContracts()])
   await loadDetail()
+  if (goldAvailable.value && detail.value) {activeStep.value=stageForStatus(detail.value.status);await selectLocation(activeStep.value)}
 }
 
 watch(modelId, () => {
-  versionId.value = selectedModel.value?.versions[0]?.id ?? ''
+  versionId.value = versionForModel(modelId.value)
   datasetHistory.value = null
   selectedSnapshot.value = null
 })
 watch(versionId, () => {
-  activeStep.value = 'bronze'
+  activeStep.value = requestedStage.value ?? 'bronze'
   bronzePreparation.value = null
   silverBlocked.value = true
   detail.value = null; datasetHistory.value = null; selectedSnapshot.value = null
@@ -103,7 +138,7 @@ async function createModel() {
     modelId.value = created.id
     versionId.value = created.version_id
     newName.value = ''; description.value = ''; newModelOpen.value = false
-    await router.replace({ query: { modele: created.id } })
+    await router.replace({ query: { modele: created.id,version:created.version_id,palier:'bronze' } })
     message.value = 'Modèle créé. Téléverse ses datasets initiaux ci-dessous.'
     await loadDetail()
   }
@@ -120,7 +155,7 @@ async function createVersion() {
     await refreshModels()
     versionId.value = created.id
     newVersionOpen.value = false
-    await router.replace({ query: { ...route.query, modele: modelId.value }, hash: '' })
+    await router.replace({ query: { ...route.query, modele: modelId.value,version:created.id,palier:'bronze',nouvelle_version:undefined }, hash: '' })
     message.value = inherit.value ? 'Nouvelle version créée avec les sources et contrats de la version de départ.' : 'Nouvelle version vide créée.'
     await loadDetail()
   }
@@ -280,6 +315,10 @@ const actionLabel: Record<string, string> = {
   source_archived: 'Fichier original archivé',
   bronze_migration_generated: 'Migration Bronze générée', bronze_migration_approved: 'Migration Bronze approuvée',
   bronze_batch_finished: 'Lot d’ingestion terminé',
+  bronze_contract_validated: 'Contrôle du contrat Bronze effectué',
+  bronze_deep_analysis_completed:'Analyse approfondie Bronze terminée',
+  bronze_contract_enriched:'Descriptions et déclarations dérivées Bronze enrichies',
+  execution_log: 'Événement de traitement',
 }
 
 
@@ -312,8 +351,8 @@ const historyItems = computed<TimelineItem[]>(() => detail.value?.history.map(ev
     : event.action === 'silver_prepared' ? `${event.details.table} · ${event.details.valid_rows} lignes valides · ${event.details.pending_rows} en attente`
     : event.action === 'bronze_dataset_created' ? `${event.details.database} · ${event.details.valid_rows} lignes intégrées · ${event.details.pending_rows} en attente`
     : ['silver_row_resolved', 'bronze_row_resolved'].includes(event.action) ? `Ligne ${event.details.row_number} · ${event.details.decision === 'discarded' ? 'écartée' : 'réintégrée'} · ${event.details.reason}`
-    : event.details.filename ?? event.details.reason ?? event.details.name,
-  icon: event.action === 'upload_rejected' ? 'i-lucide-circle-alert' : event.action === 'upload_duplicate' ? 'i-lucide-copy-check' : 'i-lucide-check',
+    : event.details.message ?? event.details.filename ?? event.details.reason ?? event.details.name,
+  icon: event.action === 'upload_rejected' || event.details.level === 'error' ? 'i-lucide-circle-alert' : event.action === 'upload_duplicate' ? 'i-lucide-copy-check' : 'i-lucide-check',
 })) ?? [])
 function openNewModel() { failure.value = ''; newModelOpen.value = true }
 async function openJournal() {
@@ -345,42 +384,52 @@ async function openSection(section: 'contracts' | 'quarantine') {
 }
 function bronzeReady(database: string) {
   activeStep.value = 'silver'
+  void selectLocation('silver')
   message.value = `Bronze dataset créé · ${database}`
 }
 function updateBronzeState(value: BronzePreparation) {
   const initialLoad = bronzePreparation.value === null
   bronzePreparation.value = value
   if (detail.value) detail.value.status = value.status
-  if (initialLoad && value.state === 'complete' && !route.hash) activeStep.value = 'silver'
+  if (initialLoad && value.state === 'complete' && !route.hash && !requestedStage.value) activeStep.value = stageForStatus(value.status)
 }
 watch(() => route.hash, value => {
   if (value === '#contrats-yaml') void openSection('contracts')
   if (value === '#table-tampon') void openSection('quarantine')
 })
 watch(detail, (value, previous) => {
-  if (value && !previous && !wizardMode.value && value.status !== 'ingestion-bronze' && !route.hash) activeStep.value = 'silver'
+  if (value && !previous && goldAvailable.value && !route.hash && !requestedStage.value) activeStep.value = stageForStatus(value.status)
+  else if (value && !previous && !wizardMode.value && value.status !== 'ingestion-bronze' && !route.hash && !requestedStage.value) activeStep.value = stageForStatus(value.status)
   if (value && !previous && route.hash === '#contrats-yaml') void openSection('contracts')
   if (value && !previous && route.hash === '#table-tampon') void openSection('quarantine')
 })
 watch(() => route.query.nouveau, value => { if (value === '1') openNewModel() })
-watch(() => route.query.modele, value => { if (typeof value === 'string') modelId.value = value })
+watch(() => route.query.nouvelle_version,value=>{if(value==='1')newVersionOpen.value=true})
+watch(newModelOpen,value=>{if(!value && !busy.value && route.query.nouveau==='1')void router.replace('/modeles')})
+watch(newVersionOpen,value=>{if(!value && !busy.value && route.query.nouvelle_version==='1')void router.replace({path:'/modeles',query:{modele:modelId.value}})})
+watch(() => route.query.modele, value => { modelId.value=typeof value==='string' ? value : '' })
+watch(() => route.query.version,()=>{versionId.value=versionForModel(modelId.value)})
 onMounted(() => { if (versionId.value) void loadDetail() })
+const bronzeReportLayout = ref(false)
+const naturalReportLayout = computed(() => activeStep.value === 'bronze' && bronzeReportLayout.value)
+watch(naturalReportLayout, value => emit('reportLayout', value), { immediate: true })
+onBeforeUnmount(() => emit('reportLayout', false))
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col gap-6 overflow-hidden">
+  <div class="flex flex-col gap-6" :class="naturalReportLayout ? 'h-auto min-h-full overflow-visible' : 'h-full min-h-0 overflow-hidden'">
     <UAlert v-if="modelsError" color="error" variant="subtle" icon="i-lucide-circle-alert" title="Catalogue indisponible" description="Vérifie que les migrations sont terminées." />
     <UAlert v-if="failure && !newModelOpen && !historyOpen" color="error" variant="subtle" icon="i-lucide-circle-alert" title="La demande n’a pas abouti" :description="failure" role="alert" />
     <UAlert v-if="message" color="success" variant="subtle" icon="i-lucide-circle-check" :title="message" role="status" />
 
-    <UCard class="shrink-0">
+    <UCard v-if="!props.compact" class="shrink-0">
       <div class="flex flex-col gap-4 lg:flex-row lg:items-end">
         <UFormField label="Modèle" name="model" class="min-w-0 flex-1">
-          <USelect v-model="modelId" :items="modelItems" placeholder="Choisir un modèle" :disabled="busy" icon="i-lucide-boxes" class="w-full" aria-label="Modèle" />
+          <USelect v-model="modelId" :items="modelItems" placeholder="Choisir un modèle" :disabled="busy" icon="i-lucide-boxes" class="w-full" aria-label="Modèle" @update:model-value="selectLocation()" />
         </UFormField>
         <template v-if="selectedModel">
           <UFormField label="Version du modèle" name="version" class="min-w-0 flex-1">
-            <USelect v-model="versionId" :items="versionItems" :disabled="busy" icon="i-lucide-git-branch" class="w-full" aria-label="Version du modèle" />
+            <USelect v-model="versionId" :items="versionItems" :disabled="busy" icon="i-lucide-git-branch" class="w-full" aria-label="Version du modèle" @update:model-value="selectLocation()" />
           </UFormField>
           <UButton color="neutral" variant="outline" icon="i-lucide-git-branch-plus" label="Nouvelle version du modèle" class="shrink-0 self-start lg:self-auto" :disabled="busy" @click="newVersionOpen = true" />
         </template>
@@ -389,9 +438,14 @@ onMounted(() => { if (versionId.value) void loadDetail() })
 
     <template v-if="versionId">
 
-      <UTabs v-model="activeStep" :items="workflowSteps" :unmount-on-hide="false" variant="link" class="min-h-0 w-full flex-1 items-stretch" :ui="{ list: 'shrink-0', content: 'flex min-h-0 flex-1 flex-col gap-6 overflow-hidden pt-4' }" aria-label="Étapes de préparation">
+      <UTabs v-model="activeStep" :items="workflowSteps" :unmount-on-hide="false" variant="link" class="w-full items-stretch" :class="naturalReportLayout ? 'flex-none' : 'min-h-0 flex-1'" :ui="{ list: props.compact ? 'hidden' : 'shrink-0', content: `flex flex-col gap-6 ${naturalReportLayout ? 'flex-none overflow-visible' : 'min-h-0 flex-1 overflow-hidden'} ${props.compact ? '' : 'pt-4'}` }" aria-label="Étapes de préparation" @update:model-value="selectLocation(String($event))">
+      <template #list-trailing>
+        <UTooltip v-if="stageNotice" :text="stageNotice.description" :ui="{ content: 'max-w-sm h-auto', text: 'whitespace-normal break-words overflow-visible text-clip' }">
+          <UBadge color="info" variant="subtle" icon="i-lucide-lock-keyhole" class="ml-auto shrink-0 whitespace-nowrap self-center" tabindex="0" aria-label="Statut du palier">{{ stageNotice.title }}</UBadge>
+        </UTooltip>
+      </template>
       <template #bronze>
-      <BronzeV2Wizard v-if="wizardMode && detail" :key="versionId" ref="bronzeWizard" :version-id="versionId" :contracts="contracts" @state="updateBronzeState" @updated="silverUpdated" @ready="bronzeReady" @working="busy = $event" />
+      <BronzeV2Wizard v-if="wizardMode && detail" :key="versionId" ref="bronzeWizard" :version-id="versionId" :contracts="contracts" @state="updateBronzeState" @updated="silverUpdated" @ready="bronzeReady" @working="busy = $event" @report-layout="bronzeReportLayout = $event" />
       <div v-else-if="!wizardMode" class="min-h-0 flex-1 space-y-6 overflow-y-auto">
       <UCard>
         <template #header><h2 class="font-semibold text-highlighted">Téléverser des datasets complets</h2><p class="mt-1 text-sm text-muted">Précharge les fichiers, vérifie leurs contrats puis charge-les en bronze. Conserve le nom du dataset pour le mettre à jour.</p></template>
@@ -457,9 +511,9 @@ onMounted(() => { if (versionId.value) void loadDetail() })
       </div>
       </template>
       <template #silver>
-        <div class="min-h-0 flex-1 space-y-6 overflow-y-auto">
-        <BronzeDatasetView v-if="wizardMode && bronzePreparation?.state === 'complete'" :key="versionId" :version-id="versionId" :preparation="bronzePreparation" />
-        <SilverWorkspace v-else-if="!wizardMode && detail" :key="versionId" ref="silverWorkspace" :version-id="versionId" :datasets="detail.datasets" :status="detail.status" :parent-busy="busy || !!detail.read_only" @updated="silverUpdated" @gate="silverBlocked = $event" @working="busy = $event" />
+        <SilverV2Wizard v-if="wizardMode && bronzePreparation?.state === 'complete'" :key="versionId" :version-id="versionId" @updated="silverUpdated" @working="busy = $event" />
+        <div v-else class="min-h-0 flex-1 space-y-6 overflow-y-auto">
+        <SilverWorkspace v-if="!wizardMode && detail" :key="versionId" ref="silverWorkspace" :version-id="versionId" :datasets="detail.datasets" :status="detail.status" :parent-busy="busy || !!detail.read_only" @updated="silverUpdated" @gate="silverBlocked = $event" @working="busy = $event" />
         <UCard v-if="!wizardMode && detail?.status === 'ingestion-silver' && !detail.read_only">
           <template #header><h2 class="font-semibold text-highlighted">Valider l’étape Silver</h2></template>
           <p class="mb-4 text-sm text-muted">Toutes les tables doivent être préparées avec leur dernier contrat enregistré et toutes les erreurs de la table tampon doivent être résolues. La validation ouvre l’étape Gold.</p>
@@ -469,6 +523,9 @@ onMounted(() => { if (versionId.value) void loadDetail() })
           <UButton label="Valider l’étape Silver" icon="i-lucide-check" :loading="busy" :disabled="busy || silverBlocked" @click="validateStage('silver')" />
         </div>
       </template>
+      <template #gold><div class="min-h-0 flex-1 overflow-y-auto"><UEmpty icon="i-lucide-sparkles" title="Silver validé — prêt pour Gold" description="La préparation Gold sera définie dans un prochain workflow. Les données et décisions Silver restent consultables."><template #actions><UButton label="Consulter le dataset Silver" color="neutral" @click="activeStep='silver'" /></template></UEmpty></div></template>
+      <template #training><div class="min-h-0 flex-1 overflow-y-auto"><UEmpty icon="i-lucide-brain-circuit" title="Entraînement du modèle" description="Le parcours d’entraînement sera défini dans un prochain workflow." /></div></template>
+      <template #promotion><div class="min-h-0 flex-1 overflow-y-auto"><UEmpty icon="i-lucide-trophy" title="Promotion du modèle" description="Le parcours de promotion sera défini dans un prochain workflow." /></div></template>
       </UTabs>
     </template>
 
@@ -498,7 +555,9 @@ onMounted(() => { if (versionId.value) void loadDetail() })
     <UModal v-model:open="newVersionOpen" :transition="false" title="Nouvelle version du modèle" description="Les versions existantes et leurs données restent accessibles." :dismissible="!busy" :close="busy ? false : undefined">
       <template #body>
         <div class="space-y-5">
-          <UCheckbox v-model="inherit" :disabled="busy" label="Réutiliser les sources de la version sélectionnée" description="Les fichiers et contrats sont repris dans un nouveau brouillon. La base de données sera propre à la nouvelle version. Décoche pour commencer sans fichier." />
+          <p class="text-sm font-medium">Modèle : {{ selectedModel?.name }}</p>
+          <UAlert v-if="failure" color="error" variant="subtle" :description="failure" class="whitespace-pre-wrap" role="alert" />
+          <UCheckbox v-model="inherit" :disabled="busy" label="Réutiliser les sources de la version sélectionnée" description="Les fichiers et contrats sont repris dans un nouveau brouillon. Les données de la nouvelle version auront leurs propres schémas dans la base du modèle. Décoche pour commencer sans fichier." />
           <div class="flex justify-end gap-2"><UButton color="neutral" variant="outline" label="Annuler" :disabled="busy" @click="newVersionOpen = false" /><UButton icon="i-lucide-git-branch-plus" label="Créer la version" :loading="busy" :disabled="busy" @click="createVersion" /></div>
         </div>
       </template>

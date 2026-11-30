@@ -47,14 +47,14 @@ class ContractIdentityWorkflowTests(PostgresWorkflowCase):
         self.assertEqual(response.status_code, 200, response.text)
         state = self.state()
         archive = state['archives'][0]
-        self.assertIn('/1/inputs/values.csv', archive['path'])
+        self.assertIn('/1/bronze/inputs/values.csv', archive['path'])
         source_before = hashlib.sha256((self.root / archive['path']).read_bytes()).hexdigest()
         self.assertIsNone(state['files'][0]['report'])
         self.assertEqual(self.client.post(self.base + '/identities/confirm').status_code, 409)
         response = self.client.post(self.base + '/identities/generate')
         self.assertEqual(response.status_code, 200, response.text)
         state = self.state()
-        path = self.root / state['archive_directory'] / 'artifacts/ingestion-values.csv.md'
+        path = self.root / state['archive_directory'] / 'bronze/artifacts/ingestion-values.csv.md'
         report = path.read_text()
         self.assertEqual(state['files'][0]['report'], report)
         self.assertEqual(state['files'][0]['summary']['identity_path'], '/' + str(path.relative_to(self.root)))
@@ -80,7 +80,7 @@ class ContractIdentityWorkflowTests(PostgresWorkflowCase):
         response = self.client.post(self.base + '/identities/generate')
         self.assertEqual(response.status_code, 200, response.text)
         state = self.state()
-        report = (self.root / state['archive_directory'] / 'artifacts/ingestion-example.sql.md').read_text()
+        report = (self.root / state['archive_directory'] / 'bronze/artifacts/ingestion-example.sql.md').read_text()
         for value in ('- Tables Number: 2', '## Table events', '## Table measures', '### Présence des valeurs', 'défaut CURRENT_TIMESTAMP non appliqué'):
             self.assertIn(value, report)
         self.assertNotIn('events', inspect(self.engine).get_table_names())

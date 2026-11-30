@@ -59,7 +59,7 @@ class BronzeContractV2Tests(unittest.TestCase):
 
     def test_four_reference_contracts_match_real_sources_and_approved_metadata(self):
         from indusense_ingestion.cli import configuration
-        configs, _, _ = configuration(ROOT, None)
+        configs, _, _ = configuration(ROOT, sorted((ROOT/'packages/ingestion/tests/fixtures/bronze').glob('*.yml')))
         self.assertEqual(len(configs), 4)
         by_table = {config['target']['table']: config for config in configs}
         self.assertEqual({name: config['target']['natural_key'] for name, config in by_table.items()}, {
@@ -94,17 +94,22 @@ class BronzeContractV2Tests(unittest.TestCase):
         self.assertTrue(any("'value'" in issue.message for issue in self.validator.validate([self.config])))
 
     def test_absolute_datas_paths_are_portable_and_confined_to_ingestion(self):
-        directory = self.root / 'datas/ingestion/model/1/inputs'
+        directory = self.root / 'datas/ingestion/model/1/bronze/inputs'
         directory.mkdir(parents=True)
         (directory / 'data.csv').write_bytes((self.root / 'data.csv').read_bytes())
-        self.config['source']['path'] = '/datas/ingestion/model/1/inputs/data.csv'
+        self.config['source']['path'] = '/datas/ingestion/model/1/bronze/inputs/data.csv'
         self.assertEqual(self.validator.validate([self.config]), [])
         self.assertEqual(list(self.inspector.rows(source_spec(self.config))), [{'id': '001', 'value': '2'}])
+        # Une recette scellée antérieure garde son texte mais retrouve la source déplacée.
+        original=self.config['source']['path']
+        self.config['source']['path']=original.replace('/bronze/inputs/','/inputs/')
+        self.assertEqual(list(self.inspector.rows(source_spec(self.config))), [{'id': '001', 'value': '2'}])
+        self.config['source']['path']=original
         for wrong in ('/tmp/data.csv', '/datas/ingestion/model/1/../../../../data.csv', '/datas/ingestion/model/1/data.csv', 'datas/ingestion/model/1/data.csv'):
             self.config['source']['path'] = wrong
             self.assertTrue(self.validator.validate([self.config]))
         (directory / 'linked.csv').symlink_to(self.root / 'data.csv')
-        self.config['source']['path'] = '/datas/ingestion/model/1/inputs/linked.csv'
+        self.config['source']['path'] = '/datas/ingestion/model/1/bronze/inputs/linked.csv'
         self.assertTrue(self.validator.validate([self.config]))
 
     def test_sql_ddl_only_columns_and_empty_tables_are_rejected(self):

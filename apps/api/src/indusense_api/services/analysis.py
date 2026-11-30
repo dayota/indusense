@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from fastapi import HTTPException
-from indusense_ingestion.contracts import UniqueKeyLoader, read_config, validate_configuration
+from indusense_ingestion.contracts import UniqueKeyLoader, read_config, validate_configuration, load_type_catalog
 from indusense_ingestion.ingestion import generate_identity, read_text_source
 from indusense_ingestion.sql_ingestion import Unevaluated, generate_sql_identity
 from indusense_ingestion.bronze import resolve_specs
@@ -99,6 +99,7 @@ def raw_csv(source):
 def analyze(source, entry, root, work, *, csv_contract=None):
     types_path = root / "config/types.yaml"
     types = read_config(types_path)
+    types['types']=load_type_catalog(types_path)
     contract = None
     if source["format"] == "csv":
         if csv_contract is not None:
