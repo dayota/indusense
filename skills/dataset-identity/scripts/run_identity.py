@@ -70,7 +70,7 @@ def main():
                        for name, table in result["tables"].items()},
             "inventory": result["inventory"],
         }
-    print(json.dumps({"format": source_format, "path": str(result["path"]),
+    print(json.dumps({"format": source_format, "path": str(result["path"]), "created": result["created"],
                       **summary, "notes": result["notes"]}, ensure_ascii=False, indent=2))
 
 

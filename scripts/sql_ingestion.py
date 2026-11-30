@@ -6,7 +6,6 @@ Les nœuds SQL sont inspectés ; aucune instruction ni expression SQL n’est ex
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 
 import pandas as pd
 import sqlglot
@@ -16,6 +15,7 @@ from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 from .contracts import load_type_catalog
 from .ingestion import DEFAULT_TYPES, PARIS, ROOT, compute_statistics, infer_columns, read_text_source
+from .report_storage import save_report
 
 
 @dataclass(frozen=True)
@@ -240,9 +240,6 @@ def generate_sql_identity(source, output_stem=None, *, root=ROOT, types_path=DEF
         raise ValueError("Nom de sortie invalide")
     end = datetime.now(PARIS)
     report = render_sql_markdown(metadata, tables, inventory, begin, end)
-    output = Path(root) / "artifacts" / "ingestion" / "identities" / begin.strftime("%Y%m%d") / f"{stem}_{begin:%H%M%S}.md"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("x", encoding="utf-8") as stream:
-        stream.write(report)
-    return {"path": output, "tables": tables, "inventory": inventory, "begin": begin, "end": end,
+    output, created = save_report(report, root=root, stem=stem, begin=begin)
+    return {"path": output, "created": created, "tables": tables, "inventory": inventory, "begin": begin, "end": end,
             "notes": metadata["notes"] + [f"{name} : {note}" for name, table in tables.items() for note in table["notes"]]}

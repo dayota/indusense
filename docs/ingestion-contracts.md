@@ -24,7 +24,7 @@ uv run python -B skills/dataset-identity/scripts/run_identity.py --project . --s
 uv run python -B skills/dataset-identity/scripts/run_identity.py --project . --source datas/machine.sql
 ```
 
-Le lanceur choisit CSV ou PostgreSQL par l’extension du fichier, sans tenir compte de la casse. `--contract` est obligatoire pour les CSV et refusé pour le SQL ; `--types`, `--output-root` et `--stem` fonctionnent dans les deux parcours. Les autres extensions sont refusées. La sortie JSON donne `path`, `format` et `notes`, puis `rows`/`cols` pour les CSV ou `tables` (dimensions par table) et `inventory` pour le SQL.
+Le lanceur choisit CSV ou PostgreSQL par l’extension du fichier, sans tenir compte de la casse. `--contract` est obligatoire pour les CSV et refusé pour le SQL ; `--types`, `--output-root` et `--stem` fonctionnent dans les deux parcours. Les autres extensions sont refusées. La sortie JSON donne `path`, `created`, `format` et `notes`, puis `rows`/`cols` pour les CSV ou `tables` (dimensions par table) et `inventory` pour le SQL. `created` vaut `true` si un nouveau rapport est enregistré, `false` si le dernier rapport est réutilisé.
 
 Ce contrôle complète les consignes de l’agent, qui s’appliquent aussi avant d’écrire le contrat. Le [bilan initial](sprints/1/challenge1-skill-validation.md) et le [bilan de l’extension SQL](sprints/1/challenge2-skill-validation.md) distinguent les essais automatisés du lanceur et la revue des consignes.
 
@@ -103,7 +103,19 @@ Un nouveau type peut réutiliser un convertisseur (`string`, `integer`, `number`
 
 Pour un comportement de conversion nouveau, ajouter une fonction Python au registre puis la référencer dans le catalogue. Les types temporels exigent un format et acceptent min/max ; les chaînes n’ont pas de statistiques. Les types de base restent nécessaires pour l’inférence automatique.
 
-Les sorties restent horodatées à Paris et une sortie existante n’est pas écrasée. Les rapports historiques sont conservés.
+## Conservation des rapports
+
+Les moteurs CSV et SQL comparent le rapport au dernier fichier du même nom de base (`output_stem` ou `--stem`), dans la même racine de sortie, en parcourant les dossiers journaliers de `artifacts/ingestion/identities/`. Le dernier fichier est déterminé par la date et l’heure de son nom, pas par sa date de modification.
+
+Seuls les champs d’exécution de l’en-tête (`ProcessBeginAt`, `ProcessEndAt`, `Date`) sont ignorés. Le reste du rapport est comparé : source, taille, encodage, dimensions, types, statistiques, observations et, pour le SQL, schéma et inventaire des instructions.
+
+- Si le contenu est identique, aucun fichier ni dossier journalier supplémentaire n’est créé. `path` désigne le rapport existant et `created` vaut `false` ; les dates du fichier restent celles de sa création.
+- Si le contenu change, une nouvelle version horodatée à Paris est enregistrée et `created` vaut `true`. Les versions précédentes sont conservées. Un retour à un ancien contenu après une version différente crée donc aussi une nouvelle version.
+- Une sortie différente à la même seconde provoque toujours `FileExistsError`, sans écrasement ; relancer avec un nouvel horodatage.
+
+Les deux fonctions Python renvoient également `created`. La comparaison porte sur le rapport rendu, pas sur une empreinte du fichier source : un changement de données qui ne modifie aucun élément du rapport ne crée pas de version. Les trois rapports historiques utilisés comme références de tests restent conservés.
+
+## Types supplémentaires
 
 Le catalogue contient aussi `DECIMAL` (convertisseur `decimal`), `BOOLEAN` (`boolean`) et `DATETIME_UTC` (`datetime_utc`). Les décimaux restent des `Decimal` pour les calculs et le rendu ; les booléens n’ont pas de statistiques numériques. `DATETIME_UTC` accepte des horodatages ISO 8601 avec fuseau explicite, les convertit en UTC et refuse les valeurs naïves ; son option `format` concerne le rendu CSV, pas le format d’entrée ISO 8601. Les types ajoutés ne participent pas à l’inférence automatique CSV : un contrat ou le schéma SQL les choisit explicitement.
 
