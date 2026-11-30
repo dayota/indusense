@@ -18,7 +18,7 @@ class SqlTableContractTests(PostgresWorkflowCase):
         response = self.client.post(self.base + '/files', files=[('files', ('machine.sql', content))], data={'manifest': '[{"dataset_name":"machines"}]'})
         self.assertEqual(response.status_code, 200, response.text)
         self.file = self.state()['files'][0]
-        directory = (self.root / self.state()['archive_directory']).parent / '_contracts'
+        directory = (self.root / self.state()['archive_directory']).parent / '_contracts/bronze'
         directory.mkdir(parents=True)
         for name in ('machine', 'maintenance'):
             (directory / (name + '.yml')).write_bytes((self.root / 'config/bronze' / (name + '.yml')).read_bytes())

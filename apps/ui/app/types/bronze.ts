@@ -18,6 +18,8 @@ export interface PreparationFile {
 }
 export interface BronzeTable { name: string; source: string; filename: string; file_id: string; columns: string[]; rows: number }
 export interface BronzePreparation {
+  data_ready?:boolean
+  analysis_ready?:boolean
   schema_name?: string
   archive_directory?: string | null
   archives?: { id: string; filename: string; path: string; sha256: string; size_bytes: number; created_at: string; active: boolean }[]

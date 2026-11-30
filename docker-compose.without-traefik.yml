@@ -1,0 +1,165 @@
+# Variante autonome : remplace docker-compose.yml, sans réseau Traefik externe.
+# docker compose -f docker-compose.without-traefik.yml up -d --build --wait
+volumes:
+  dbstorage:
+    name: ${DB_DATA_VOLUME:-indusense-db-data}
+  prometheusstorage:
+    name: ${PROMETHEUS_DATA_VOLUME:-indusense-prometheus-data}
+  alertmanagerstorage:
+    name: ${ALERTMANAGER_DATA_VOLUME:-indusense-alertmanager-data}
+  grafanastorage:
+    name: ${GRAFANA_DATA_VOLUME:-indusense-grafana-data}
+
+services:
+  gateway:
+    image: nginx:${NGINX_TAG:-stable-alpine}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${INDUSENSE_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./infra/nginx/without-traefik.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      ui:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  ui:
+    build:
+      context: ./apps/ui
+      target: production
+    restart: unless-stopped
+    environment:
+      NUXT_API_BASE: http://api:8000/api
+      NUXT_PUBLIC_API_BASE: /api
+      NUXT_DOCUMENTATION_ROOT: /app/project-docs
+    volumes:
+      - ./docs:/app/project-docs:ro
+    healthcheck:
+      test: ["CMD", "node", "--input-type=module", "-e", "const r = await fetch('http://127.0.0.1:3000/'); if (!r.ok) process.exit(1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: production
+    restart: unless-stopped
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-indusense_db}
+      DB_USER: ${DB_USER:-indusense_user}
+      DB_PASSWORD: ${DB_PASSWORD:-dbpassword}
+      INDUSENSE_PROJECT_ROOT: /workspace
+    volumes:
+      - ./config:/workspace/config:ro
+      - ./datas:/workspace/datas:ro
+      - ./datas/ingestion:/workspace/datas/ingestion
+      - ./artifacts:/workspace/artifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: production
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-indusense_db}
+      DB_USER: ${DB_USER:-indusense_user}
+      DB_PASSWORD: ${DB_PASSWORD:-dbpassword}
+    command: ["alembic", "-c", "apps/api/alembic.ini", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:${DB_TAG:-15.1}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${DB_NAME:-indusense_db}
+      POSTGRES_USER: ${DB_USER:-indusense_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dbpassword}
+    volumes:
+      - dbstorage:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-indusense_user} -d ${DB_NAME:-indusense_db}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  prometheus:
+    image: prom/prometheus:${PROMETHEUS_TAG:-v2.54.1}
+    restart: unless-stopped
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infra/monitoring/prometheus:/etc/prometheus:ro
+      - prometheusstorage:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+
+  alertmanager:
+    image: prom/alertmanager:${ALERTMANAGER_TAG:-v0.27.0}
+    restart: unless-stopped
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    volumes:
+      - ./infra/monitoring/alertmanager:/etc/alertmanager:ro
+      - alertmanagerstorage:/alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+
+  grafana:
+    image: grafana/grafana:${GRAFANA_TAG:-11.2.0}
+    restart: unless-stopped
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-indusense}
+      GF_SERVER_ROOT_URL: http://localhost:${GRAFANA_PORT:-3001}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanastorage:/var/lib/grafana
+    depends_on:
+      - prometheus

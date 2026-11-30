@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BronzePreparation } from '~/types/bronze'
 const props = defineProps<{ versionId: string; contracts: { label: string; value: string }[] }>()
-const emit = defineEmits<{ updated: []; ready: [database: string]; state: [value: BronzePreparation]; working: [active: boolean] }>()
+const emit = defineEmits<{ updated: []; ready: [database: string]; state: [value: BronzePreparation]; working: [active: boolean]; reportLayout: [natural: boolean] }>()
 const baseURL = useApiBase()
 const prefix = computed(() => `/model-versions/${props.versionId}/bronze`)
 const state = ref<BronzePreparation | null>(null)
@@ -12,10 +12,13 @@ const loadingPhase = ref('')
 type Execution = { id: string; status: 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'FAILED'; phase: string; error: string | null }
 const execution = ref<Execution | null>(null)
 let disposed = false
-onBeforeUnmount(() => { disposed = true })
+onBeforeUnmount(() => { disposed = true; emit('reportLayout', false) })
 const contractsDirty = ref(false)
+const assessmentDirty=ref(false)
 const contractStep = ref<{ openModify: () => void; save: () => Promise<boolean>; accept: () => Promise<boolean>; canSave: boolean; canModify: boolean; canAccept: boolean } | null>(null)
 const step = ref('1')
+const naturalReportLayout = computed(() => state.value?.protocol === 2 && Number(step.value) >= 6)
+watch(naturalReportLayout, value => emit('reportLayout', value), { immediate: true })
 const approved = ref(false)
 const pending = ref<File[]>([])
 const previewOpen = ref(false)
@@ -28,12 +31,14 @@ const archives = computed(() => state.value?.archives ?? [])
 const saved = computed(() => !contractsDirty.value && !!files.value.length && files.value.every(file => file.saved_yaml !== null))
 const readonly = computed(() => state.value?.readonly ?? true)
 const identitiesReady = computed(() => files.value.length > 0 && files.value.every(file => !!file.report && !!file.summary?.identity_path))
-const maximum = computed(() => execution.value && ['SUCCESS', 'FAILED'].includes(execution.value.status) ? 5 : state.value?.state !== 'draft' && state.value ? 5 : pending.value.length || !files.value.length ? 1 : !saved.value || !identitiesReady.value ? 2 : !state.value?.identities_reviewed ? 3 : 4)
+const maximum = computed(() => state.value?.data_ready ? (state.value.analysis_ready ? 7 : 6) : execution.value && ['SUCCESS', 'FAILED'].includes(execution.value.status) ? 5 : state.value?.state !== 'draft' && state.value ? 5 : pending.value.length || !files.value.length ? 1 : !saved.value || !identitiesReady.value ? 2 : !state.value?.identities_reviewed ? 3 : 4)
 const steps = computed(() => [
   { label: '1 · Fichiers', value: '1' }, { label: '2. Contrats', value: '2' },
   { label: '3 · Cartes d’identité', value: '3' }, { label: '4. Chargement des données', value: '4' },
-  { label: '5 · Rapports et validation', value: '5' },
-].map(item => ({ ...item, disabled: busy.value || Number(item.value) > maximum.value })))
+  { label: '5. Rapports d’ingestion', value: '5' },
+  { label: '6. Analyse approfondie', value: '6' },
+  { label: '7. Rapports finaux', value: '7' },
+].map(item => ({ ...item, disabled: busy.value || Number(item.value) > maximum.value || (step.value==='6' && assessmentDirty.value && item.value!=='6') })))
 const legacy = ref<{ openStep: (value: number) => void } | null>(null)
 let requested: number | null = null
 function openStep(value: number) {
@@ -42,7 +47,10 @@ function openStep(value: number) {
   else go(String(value))
 }
 defineExpose({ openStep })
-function go(value: string) { if (Number(value) <= maximum.value) step.value = value }
+function go(value: string) {
+  if(step.value==='6' && assessmentDirty.value && value!=='6') {failure.value='Enregistrez ou annulez les modifications de l’analyse et des contrats avant de poursuivre.';return}
+  if (Number(value) <= maximum.value) step.value = value
+}
 async function refresh() {
   state.value = await $fetch<BronzePreparation>(prefix.value, { baseURL })
   approved.value = false; emit('state', state.value)
@@ -73,6 +81,7 @@ async function contractsSaved() {
   try { await refresh(); emit('updated') }
   catch (error) { failure.value = errorText(error) }
 }
+async function assessmentUpdated(){await refresh();emit('updated')}
 function openFiles() { if (!busy.value && !readonly.value) fileUpload.value?.inputRef?.click() }
 async function next() {
   if (step.value === '1' && pending.value.length) return upload()
@@ -109,7 +118,8 @@ function approve() { return perform(async () => {
 async function runIngestion() {
   step.value = '4'; loadingPhase.value = 'Démarrage du chargement…'
   try {
-    await $fetch(`${prefix.value}/executions`, { baseURL, method: 'POST', body: { files: files.value.map(file => ({ id: file.id, revision: file.revision })) } })
+    const queued = await $fetch<{ id: string }>(`${prefix.value}/executions`, { baseURL, method: 'POST', body: { files: files.value.map(file => ({ id: file.id, revision: file.revision })) } })
+    execution.value = { id: queued.id, status: 'QUEUED', phase: 'Démarrage du chargement…', error: null }
     await followExecution()
   }
   catch (error) { await refresh(); if (state.value?.database_name) step.value = '5'; throw error }
@@ -160,13 +170,12 @@ onMounted(() => { void perform(async () => {
 
 <template>
   <BronzeWizard v-if="state?.protocol === 1" ref="legacy" :version-id="versionId" :contracts="contracts" @updated="emit('updated')" @state="emit('state', $event)" @working="emit('working', $event)" @ready="emit('ready', $event)" />
-  <div v-else id="contrats-yaml" class="flex min-h-0 flex-1 flex-col gap-5">
+  <div v-else id="contrats-yaml" class="flex min-h-0 flex-col gap-5" :class="naturalReportLayout ? 'flex-none' : 'flex-1'">
     <UAlert v-if="failure" color="error" title="Préparation refusée" :description="failure" class="whitespace-pre-wrap" role="alert" />
     <UAlert v-if="notice" color="success" :description="notice" role="status" />
-    <UAlert v-if="readonly" color="info" title="Consultation seule" description="Les sources, contrats et migrations sont figés. Les corrections et transformations métier sont réalisées en Silver." />
-    <UTabs :model-value="step" :items="steps" :content="false" variant="link" class="shrink-0" aria-label="Étapes Bronze v2" @update:model-value="go(String($event))" />
+    <UTabs :model-value="step" :items="steps" :content="false" variant="link" class="shrink-0" :ui="{ list:'flex-wrap gap-1 overflow-visible', indicator:'hidden', trigger:'h-auto min-w-0 flex-1 basis-40 justify-start text-left data-[state=active]:bg-primary/10', label:'whitespace-normal [overflow-wrap:anywhere] overflow-visible text-clip' }" aria-label="Étapes Bronze v2" @update:model-value="go(String($event))" />
     <Transition name="slide" mode="out-in">
-      <div :key="step" class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-1 pb-1 pt-2" role="tabpanel" aria-label="Contenu de l’étape Bronze">
+      <div :key="step" class="space-y-5 px-1 pb-1 pt-2" :class="naturalReportLayout ? 'min-w-0 flex-none overflow-visible' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain'" role="tabpanel" aria-label="Contenu de l’étape Bronze">
         <UCard v-if="step === '1'">
           <template #header><h2>Téléverser les fichiers sources</h2></template>
           <div class="space-y-4">
@@ -203,7 +212,7 @@ onMounted(() => { void perform(async () => {
         </template>
         <UCard v-else-if="step === '4'">
           <template #header><h2>{{ loadingPhase ? 'Chargement des données' : 'Revue de la migration Bronze' }}</h2></template>
-          <BronzeLoadingRobot v-if="loadingPhase" :phase="loadingPhase" />
+          <BronzeLoadingRobot v-if="loadingPhase" :phase="loadingPhase" :version-id="versionId" stage="bronze" :execution-id="execution?.id" operation="ingestion" />
           <div v-else class="space-y-4">
             <p class="text-sm text-muted">Chaque colonne source conserve sa valeur brute et sa valeur typée au mieux. Les colonnes dérivées seront produites en Silver.</p>
             <UButton v-if="!readonly" label="Générer la migration" :disabled="busy || !saved || !state?.identities_reviewed" @click="generate" />
@@ -215,6 +224,8 @@ onMounted(() => { void perform(async () => {
           </div>
         </UCard>
           <BronzeIngestionReport v-else-if="step === '5' && state" :version-id="versionId" :preparation="state" />
+          <BronzeDeepAnalysis v-else-if="step==='6'" :version-id="versionId" @working="busy=$event;emit('working',$event)" @dirty="assessmentDirty=$event" @updated="assessmentUpdated" />
+          <BronzeDeepAnalysis v-else-if="step==='7'" :version-id="versionId" final @working="busy=$event;emit('working',$event)" />
       </div>
     </Transition>
     <div class="grid shrink-0 grid-cols-2 items-center gap-3 border-t border-default bg-default pt-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" aria-label="Actions de l’étape Bronze">
@@ -231,9 +242,11 @@ onMounted(() => { void perform(async () => {
         <UButton v-if="step === '4' && !readonly && state?.migration && state.approved_hash === state.migration.hash" label="Lancer le chargement" :disabled="busy || !saved" :loading="busy" @click="create" />
         <template v-if="step === '5' && state?.status === 'ingestion-bronze' && state.protocol === 2">
           <UButton v-if="state.database_name" label="Rejouer l’ingestion" color="neutral" :disabled="busy" @click="create" />
+        </template>
+        <template v-if="step === '7' && state?.status === 'ingestion-bronze' && state.protocol === 2">
           <UButton label="Valider le bronze dataset" :disabled="busy || !state.can_validate" :loading="busy" @click="validate" />
         </template>
-        <UButton v-if="Number(step) < 5 && step !== '4'" label="Suivant" :disabled="busy || (Number(step) >= maximum && !(step === '2' && contractStep?.canAccept) && !(step === '3' && saved) && !(step === '1' && pending.length))" @click="next" />
+        <UButton v-if="Number(step) < 7 && step !== '4'" label="Suivant" :disabled="busy || (step==='6' && assessmentDirty) || (Number(step) >= maximum && !(step === '2' && contractStep?.canAccept) && !(step === '3' && saved) && !(step === '1' && pending.length))" @click="next" />
       </div>
     </div>
     <UModal v-model:open="previewOpen" :title="previewContent?.filename ?? 'Fichier original'" description="Consultation de l’archive originale, sans modification." :ui="{ content: 'sm:max-w-5xl' }">

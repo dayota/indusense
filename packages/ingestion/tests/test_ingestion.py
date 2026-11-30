@@ -113,7 +113,7 @@ class IngestionTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.load({"x": {"type": "INTEGER", **bad}})
         catalog = yaml.safe_load(self.types_path.read_text())
-        catalog["types"]["FLOAT"]["converter"] = "os.system"
+        catalog["types"]["NUMBER"]["converter"] = "os.system"
         self.types_path.write_text(yaml.safe_dump(catalog))
         with self.assertRaisesRegex(ValueError, "Convertisseur inconnu"):
             self.load({})
@@ -155,7 +155,7 @@ class IngestionTests(unittest.TestCase):
     def test_existing_csv_reports_unchanged(self):
         for stem, contract, rows, cols in (("releves_incidents", "incidents", 1245, 18), ("telemetry", "telemetry", 135626, 7)):
             with self.subTest(dataset=stem):
-                result = generate_identity(ROOT / "datas" / f"{stem}.csv", stem, contract_path=ROOT / "config/contracts" / f"{contract}.yaml", root=self.root)
+                result = generate_identity(ROOT / "datas" / f"{stem}.csv", stem, contract_path=ROOT / "packages/ingestion/tests/fixtures/contracts" / f"{contract}.yaml", root=self.root)
                 self.assertEqual((result["rows"], result["cols"]), (rows, cols))
                 reference = (ROOT / "artifacts/ingestion/identities/20261120" / f"{stem}_143453.md").read_text()
                 self.assertEqual(result["path"].read_text().split("## Column list")[1], reference.split("## Column list")[1])
@@ -178,6 +178,7 @@ class IngestionTests(unittest.TestCase):
                     if "reports" not in namespace:
                         def isolated(*args, **kwargs):
                             kwargs["root"] = Path(output)
+                            kwargs['contract_path']=ROOT/'packages/ingestion/tests/fixtures/contracts'/Path(kwargs['contract_path']).name
                             return generate_identity(*args, **kwargs)
                         namespace["generate_identity"] = isolated
                 self.assertEqual([r["rows"] for r in namespace["reports"]], [1245, 135626])

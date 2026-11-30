@@ -26,6 +26,7 @@ class PreloadAnalysisTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         shutil.copytree(ROOT / 'config', self.root / 'config')
+        shutil.copytree(ROOT/'packages/ingestion/tests/fixtures/contracts',self.root/'config/contracts',dirs_exist_ok=True)
         self.workspace = self.root / 'work'
         self.workspace.mkdir()
         self.engine = MagicMock()

@@ -15,7 +15,7 @@ from .. import catalog as db
 
 
 def source_directory(connection, version_id):
-    """Dossier de la version : contient inputs, _contracts et artifacts."""
+    """Dossier de la version : contient les étapes bronze, silver et gold."""
     row = connection.execute(sa.select(db.preparations.c.archive_directory, db.models.c.name, db.model_versions.c.number)
         .select_from(db.model_versions.join(db.models, db.model_versions.c.model_id == db.models.c.id)
             .outerjoin(db.preparations, db.preparations.c.model_version_id == db.model_versions.c.id))
@@ -37,8 +37,8 @@ def path_for(connection, version_id, file, root, table=None, *, contract_version
         raise ValueError("Le nom de table ne peut pas être utilisé comme nom de fichier contrat")
     if not isinstance(contract_version, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', contract_version):
         raise ValueError('La version du contrat doit respecter le format majeur.mineur.correctif')
-    parent = Path(directory) if snapshot else Path(directory).parent
-    relative = str(parent / '_contracts' / (name + '-' + contract_version + '.yml'))
+    parent = Path(directory) / 'bronze/contracts' if snapshot else Path(directory).parent / '_contracts/bronze'
+    relative = str(parent / (name + '-' + contract_version + '.yml'))
     return relative, checked_path(root, relative)
 
 

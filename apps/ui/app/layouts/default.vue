@@ -4,14 +4,18 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 
 const open = ref(false)
 const links = [
-  { label: 'Vue d’ensemble', icon: 'i-lucide-layout-dashboard', to: '/', exact: true, onSelect: () => { open.value = false } },
-  { label: 'Modèles et datasets', icon: 'i-lucide-boxes', to: '/modeles', onSelect: () => { open.value = false } },
+  { label: 'Vue d’ensemble', 'aria-label': 'Vue d’ensemble', icon: 'i-lucide-layout-dashboard', to: '/', exact: true, onSelect: () => { open.value = false } },
+  { label: 'Modèles', 'aria-label': 'Modèles', icon: 'i-lucide-boxes', to: '/modeles', onSelect: () => { open.value = false } },
 ] satisfies NavigationMenuItem[]
 const resources = [
-  { label: 'Documentation API', icon: 'i-lucide-book-open', to: '/api/docs', target: '_blank' },
-  { label: 'Monitoring Grafana', icon: 'i-lucide-activity', to: 'http://grafana.indusense.localhost', target: '_blank' },
+  { label: 'Documentation', 'aria-label': 'Documentation', icon: 'i-lucide-library', to: '/documentation', onSelect: () => { open.value = false } },
+  { label: 'Documentation API', 'aria-label': 'Documentation API', icon: 'i-lucide-book-open', to: '/api/docs', target: '_blank' },
+  { label: 'Monitoring Grafana', 'aria-label': 'Monitoring Grafana', icon: 'i-lucide-activity', to: 'http://grafana.indusense.localhost', target: '_blank' },
 ] satisfies NavigationMenuItem[]
-const groups = computed(() => [{ id: 'navigation', label: 'Navigation', items: links }])
+const groups = computed(() => [
+  { id: 'navigation', label: 'Navigation', items: links },
+  { id: 'resources', label: 'Ressources', items: resources },
+])
 </script>
 
 <template>
@@ -24,7 +28,8 @@ const groups = computed(() => [{ id: 'navigation', label: 'Navigation', items: l
         </NuxtLink>
       </template>
       <template #default="{ collapsed }">
-        <UNavigationMenu :collapsed="collapsed" :items="links" orientation="vertical" tooltip popover />
+        <UNavigationMenu :collapsed="collapsed" :items="links.slice(0,1)" orientation="vertical" tooltip popover />
+        <ModelDatasetNavigation :collapsed="collapsed" @navigate="open=false" />
         <div class="mt-auto pt-7">
           <div v-if="!collapsed" class="px-2 text-xs font-medium uppercase tracking-wider text-muted">Ressources</div>
           <UNavigationMenu :collapsed="collapsed" :items="resources" orientation="vertical" tooltip class="mt-1" />

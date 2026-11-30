@@ -39,7 +39,7 @@ class LocalContractFormTests(PostgresWorkflowCase):
         self.assertFalse(editor['existing'])
         self.assertEqual(editor['config']['version'], '1.0.0')
         self.assertIsNone(editor['yaml'])
-        self.assertTrue(editor['path'].endswith('/_contracts/measure-1.0.0.yml'))
+        self.assertTrue(editor['path'].endswith('/_contracts/bronze/measure-1.0.0.yml'))
         schema = json.loads((self.root / 'config/schema/bronze.v2.schema.json').read_text())
         self.assertEqual(response['column_types'], schema['properties']['columns']['items']['properties']['type']['enum'])
         self.assertEqual(response['timezones'], ['UTC'])
@@ -55,14 +55,14 @@ class LocalContractFormTests(PostgresWorkflowCase):
         config = self.editor(file)['files'][0]['editors'][0]['config']
         config['columns'][0].update(type='IDENTIFIER', silver_type='TEXT')
         config['target']['natural_key'] = ['id']
-        expected_source = '/' + self.state()['archive_directory'] + '/inputs/measure.csv'
+        expected_source = '/' + self.state()['archive_directory'] + '/bronze/inputs/measure.csv'
         self.assertEqual(config['source']['path'], expected_source)
         response = self.client.post(self.base + '/contracts/save', json={'files': [{'id': file['id'], 'revision': 0, 'config': config}]})
         self.assertEqual(response.status_code, 200, response.text)
-        path = (self.root / self.state()['archive_directory']).parent / '_contracts/measure-1.0.0.yml'
+        path = (self.root / self.state()['archive_directory']).parent / '_contracts/bronze/measure-1.0.0.yml'
         self.assertEqual(yaml.safe_load(path.read_text()), config)
         self.assertEqual(yaml.safe_load(path.read_text())['source']['path'], expected_source)
-        snapshot = self.root / self.state()['archive_directory'] / '_contracts/measure-1.0.0.yml'
+        snapshot = self.root / self.state()['archive_directory'] / 'bronze/contracts/measure-1.0.0.yml'
         self.assertEqual(yaml.safe_load(snapshot.read_text()), config)
         editor = self.editor(file)['files'][0]['editors'][0]
         self.assertTrue(editor['existing'])
@@ -108,13 +108,13 @@ class LocalContractFormTests(PostgresWorkflowCase):
         self.assertEqual(response.status_code, 200, response.text)
         editor = response.json()['files'][0]['editors'][0]
         self.assertTrue(editor['existing'])
-        self.assertEqual(editor['config']['source']['path'], '/' + self.client.get(child_base).json()['archive_directory'] + '/inputs/measure.csv')
+        self.assertEqual(editor['config']['source']['path'], '/' + self.client.get(child_base).json()['archive_directory'] + '/bronze/inputs/measure.csv')
         self.assertNotIn('/2/_contracts/', editor['path'])
         editor['config']['target']['table'] = 'measure_updated'
         response = self.client.post(child_base + '/contracts/save', json={'files': [{'id': child_file['id'], 'revision': 0, 'config': editor['config']}]})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.state()['files'][0]['saved_yaml'], snapshot)
-        archived = self.root / self.state()['archive_directory'] / '_contracts/measure-1.0.0.yml'
+        archived = self.root / self.state()['archive_directory'] / 'bronze/contracts/measure-1.0.0.yml'
         self.assertEqual(yaml.safe_load(archived.read_text()), yaml.safe_load(snapshot))
         # Une recette courante invalide ne doit pas empêcher de consulter la version figée.
         (self.root / editor['path']).write_text('version: invalid')
@@ -126,7 +126,7 @@ class LocalContractFormTests(PostgresWorkflowCase):
         config = self.editor(file)['files'][0]['editors'][0]['config']
         config['target']['natural_key'] = ['id']
         expected = config['source']['path']
-        for wrong in ('/datas/ingestion/other/1/inputs/measure.csv', expected.replace('/1/', '/2/'), '/tmp/measure.csv', expected.replace('/inputs/', '/')):
+        for wrong in ('/datas/ingestion/other/1/bronze/inputs/measure.csv', expected.replace('/1/', '/2/'), '/tmp/measure.csv', expected.replace('/bronze/inputs/', '/')):
             config['source']['path'] = wrong
             response = self.client.post(self.base + '/contracts/save', json={'files': [{'id': file['id'], 'revision': 0, 'config': config}]})
             self.assertEqual(response.status_code, 422, response.text)
@@ -135,7 +135,7 @@ class LocalContractFormTests(PostgresWorkflowCase):
         self.assertEqual(response.status_code, 200, response.text)
         saved = yaml.safe_load(self.state()['files'][0]['saved_yaml'])
         self.assertEqual(saved['source']['path'], expected)
-        recipe = (self.root / self.state()['archive_directory']).parent / '_contracts/measure-1.0.0.yml'
+        recipe = (self.root / self.state()['archive_directory']).parent / '_contracts/bronze/measure-1.0.0.yml'
         self.assertEqual(yaml.safe_load(recipe.read_text())['source']['path'], expected)
 
     def test_invalid_form_is_rejected_before_writing_any_yaml(self):
@@ -144,7 +144,7 @@ class LocalContractFormTests(PostgresWorkflowCase):
         config['columns'][0]['type'] = 'NOT_IN_SCHEMA'
         response = self.client.post(self.base + '/contracts/save', json={'files': [{'id': file['id'], 'revision': 0, 'config': config}]})
         self.assertEqual(response.status_code, 422)
-        self.assertFalse(((self.root / self.state()['archive_directory']).parent / '_contracts/measure-1.0.0.yml').exists())
+        self.assertFalse(((self.root / self.state()['archive_directory']).parent / '_contracts/bronze/measure-1.0.0.yml').exists())
 
     def test_filename_uses_contract_version_and_mismatch_is_rejected(self):
         file = self.stage()
@@ -153,7 +153,7 @@ class LocalContractFormTests(PostgresWorkflowCase):
         config['version'] = '3.2.1'
         response = self.client.post(self.base + '/contracts/save', json={'files': [{'id': file['id'], 'revision': 0, 'config': config}]})
         self.assertEqual(response.status_code, 200, response.text)
-        directory = (self.root / self.state()['archive_directory']).parent / '_contracts'
+        directory = (self.root / self.state()['archive_directory']).parent / '_contracts/bronze'
         self.assertTrue((directory / 'measure-3.2.1.yml').is_file())
         self.assertFalse((directory / 'measure-1.0.0.yml').exists())
         editor = self.editor(file)['files'][0]['editors'][0]
@@ -172,9 +172,9 @@ class LocalContractFormTests(PostgresWorkflowCase):
             config['version'] = version
             response = self.client.post(self.base + '/contracts/save', json={'files': [{'id': file['id'], 'revision': revision, 'config': config}]})
             self.assertEqual(response.status_code, 200, response.text)
-        directory = (self.root / self.state()['archive_directory']).parent / '_contracts'
+        directory = (self.root / self.state()['archive_directory']).parent / '_contracts/bronze'
         self.assertEqual({path.name for path in directory.glob('*.yml')}, {'measure-1.10.0.yml'})
-        snapshots = self.root / self.state()['archive_directory'] / '_contracts'
+        snapshots = self.root / self.state()['archive_directory'] / 'bronze/contracts'
         self.assertEqual({path.name for path in snapshots.glob('*.yml')}, {'measure-1.9.0.yml', 'measure-1.10.0.yml'})
         old_snapshot = (snapshots / 'measure-1.9.0.yml').read_bytes()
         # Simuler un ancien catalogue avec plusieurs recettes : tri numérique, pas alphabétique.
@@ -200,10 +200,10 @@ class LocalContractFormTests(PostgresWorkflowCase):
 
     def test_unrelated_yaml_and_other_model_are_not_proposed(self):
         file = self.stage()
-        directory = (self.root / self.state()['archive_directory']).parent / '_contracts'
+        directory = (self.root / self.state()['archive_directory']).parent / '_contracts/bronze'
         directory.mkdir(parents=True)
         (directory / 'unrelated.yml').write_text('version: invalid')
-        other = self.root / 'datas/ingestion/other/_contracts'
+        other = self.root / 'datas/ingestion/other/_contracts/bronze'
         other.mkdir(parents=True)
         (other / 'measure.yml').write_text('version: invalid')
         self.assertFalse(self.editor(file)['files'][0]['editors'][0]['existing'])
@@ -221,9 +221,9 @@ class LocalContractFormTests(PostgresWorkflowCase):
             tables.append({'table': editor['table'], 'config': config})
         response = self.client.post(self.base + '/contracts/save', json={'files': [{'id': file['id'], 'revision': 0, 'tables': tables}]})
         self.assertEqual(response.status_code, 200, response.text)
-        directory = (self.root / self.state()['archive_directory']).parent / '_contracts'
+        directory = (self.root / self.state()['archive_directory']).parent / '_contracts/bronze'
         self.assertEqual({path.name for path in directory.glob('*.yml')}, {'machine-1.0.0.yml', 'maintenance-1.0.0.yml'})
-        snapshots = self.root / self.state()['archive_directory'] / '_contracts'
+        snapshots = self.root / self.state()['archive_directory'] / 'bronze/contracts'
         self.assertEqual({path.name for path in snapshots.glob('*.yml')}, {'machine-1.0.0.yml', 'maintenance-1.0.0.yml'})
         for path in directory.glob('*.yml'):
             self.assertIsInstance(yaml.safe_load(path.read_text()), dict)

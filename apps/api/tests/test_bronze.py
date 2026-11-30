@@ -73,6 +73,10 @@ class PostgresWorkflowCase(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         shutil.copytree(ROOT / "config", self.root / "config")
+        (self.root / 'config/contracts').mkdir(parents=True,exist_ok=True)
+        shutil.copytree(ROOT/'packages/ingestion/tests/fixtures/contracts',self.root/'config/contracts',dirs_exist_ok=True)
+        if not (self.root/'config/bronze').exists():
+            shutil.copytree(ROOT/'packages/ingestion/tests/fixtures/bronze',self.root/'config/bronze')
         (self.root / "config/contracts/test.yaml").write_text(
             "version: 1\ndataset: test\nextra_columns: error\ncolumns:\n  id: {type: IDENTITY}\n  value: {type: INTEGER}\n"
         )

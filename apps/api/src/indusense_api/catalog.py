@@ -283,3 +283,27 @@ bronze_executions = Table("bronze_executions", metadata,
     CheckConstraint("status IN ('QUEUED','RUNNING','SUCCESS','FAILED')", name="ck_bronze_execution_status"))
 Index("uq_bronze_active_execution", bronze_executions.c.model_version_id, unique=True,
       postgresql_where=bronze_executions.c.status.in_(["QUEUED", "RUNNING"]))
+
+bronze_assessments = Table('bronze_assessments', metadata,
+    Column('model_version_id',Uuid,ForeignKey('bronze.model_versions.id'),primary_key=True),
+    Column('revision',Integer,nullable=False,server_default='0'),Column('enrichment',JSONB),
+    Column('analysis',JSONB),Column('analysis_signature',String(64)),Column('content_hash',String(64)),
+    Column('question_answers',JSONB,nullable=False,server_default='{}'),timestamp())
+
+silver_preparations = Table("silver_preparations", metadata,
+    Column("model_version_id", Uuid, ForeignKey("bronze.model_versions.id"), primary_key=True),
+    Column("revision", Integer, nullable=False, server_default="0"),
+    Column("config", JSONB), Column("config_hash", String(64)), Column("manifest", JSONB),
+    Column("analysis", JSONB), Column("analysis_hash", String(64)),
+    Column('exploration',JSONB),Column('post_analysis',JSONB),Column('discussion',JSONB),Column('final_seal',JSONB),
+    Column("migration", JSONB), Column("approved_hash", String(64)), Column("current_run", Uuid),
+    Column("state", String(16), nullable=False, server_default="draft"), timestamp(),
+    CheckConstraint("state IN ('draft','prepared','complete')", name="ck_silver_preparation_state"))
+silver_executions = Table("silver_executions", metadata,
+    identifier(), Column("model_version_id", Uuid, ForeignKey("bronze.model_versions.id"), nullable=False),
+    Column("status", String(16), nullable=False), Column("phase", Text, nullable=False),
+    Column("body", JSONB, nullable=False), Column("report", JSONB), Column("error", Text),
+    timestamp(), Column("completed_at", DateTime(timezone=True)),
+    CheckConstraint("status IN ('QUEUED','RUNNING','REVIEW','SUCCESS','FAILED')", name="ck_silver_v2_execution_status"))
+Index("uq_silver_active_execution", silver_executions.c.model_version_id, unique=True,
+      postgresql_where=silver_executions.c.status.in_(["QUEUED", "RUNNING"]))

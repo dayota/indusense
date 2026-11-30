@@ -4,6 +4,20 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+class BusinessAnswer(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    id:str=Field(pattern=r'^[a-f0-9]{64}$')
+    answer:str=Field(max_length=20000)
+    revision:int=Field(ge=0)
+    dismissed:Literal[True]|None=None
+
+
+class BusinessAnswersInput(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    analysis_id:str
+    answers:list[BusinessAnswer]=Field(min_length=1,max_length=5000)
+
+
 
 class ModelInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)

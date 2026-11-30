@@ -53,9 +53,15 @@ def synchronize(engine, version_id):
                 events = [dict(row) for row in source.execute(sa.select(db.history).where(db.history.c.model_version_id.in_(ids))).mappings()]
                 logs = [dict(row) for row in source.execute(sa.select(db.ingestion_batches_log).where(db.ingestion_batches_log.c.model_version_id.in_(ids))).mappings()]
                 runs = [dict(row) for row in source.execute(sa.select(db.bronze_executions).where(db.bronze_executions.c.model_version_id.in_(ids))).mappings()]
-            for table, records in ((versions, model_versions), (transitions, events), (batches, logs), (executions, runs)):
+                silver_preps = [dict(row) for row in source.execute(sa.select(db.silver_preparations).where(db.silver_preparations.c.model_version_id.in_(ids))).mappings()]
+                silver_runs = [dict(row) for row in source.execute(sa.select(db.silver_executions).where(db.silver_executions.c.model_version_id.in_(ids))).mappings()]
+                bronze_assessments=[dict(row) for row in source.execute(sa.select(db.bronze_assessments).where(db.bronze_assessments.c.model_version_id.in_(ids))).mappings()]
+            from .silver_storage import tracking_tables
+            optional = [(table, silver_preps if table.name=='silver_preparations' else silver_runs) for table in tracking_tables() if sa.inspect(connection).has_table(table.name,schema='versionning')]
+            for table, records in [(versions, model_versions), (transitions, events), (batches, logs), (executions, runs)] + optional:
+                actual_columns={column['name'] for column in sa.inspect(connection).get_columns(table.name,schema=table.schema)}
                 for row in records:
-                    values = {key: value for key, value in row.items() if key in table.c}
+                    values = {key: value for key, value in row.items() if key in table.c and key in actual_columns}
                     if table is versions:
                         own = [item for item in logs if item["model_version_id"] == row["id"]]
                         latest = {}
@@ -64,6 +70,12 @@ def synchronize(engine, version_id):
                         values["metrics"] = {"records_read": sum(item["records_read"] for item in latest.values()),
                             "records_inserted": sum((item["report"] or {}).get("records_read", 0) for item in latest.values() if item["status"] in ("SUCCESS", "PARTIAL", "SKIPPED")),
                             "records_rejected": sum(item["records_rejected"] for item in latest.values()), "attempts": len(own)}
+                        silver = next((item for item in silver_preps if item['model_version_id']==row['id']), None)
+                        execution = next((item for item in silver_runs if silver and item['id']==silver['current_run']), None)
+                        if execution: values['metrics']['silver'] = (execution['report'] or {}).get('metrics',{})
+                        assessment=next((item for item in bronze_assessments if item['model_version_id']==row['id']),None)
+                        if assessment and assessment['analysis']:
+                            values['metrics']['bronze_analysis']={'analysis_id':assessment['analysis']['id'],'questions':len(assessment['analysis']['questions']),'enrichment_revision':assessment['revision'],'tables':{name:{key:table[key] for key in ('rows','distinct_rows','raw_distinct_rows','exact_duplicate_rows')} for name,table in assessment['analysis']['tables'].items()}}
                     statement = insert(table).values(**values)
                     keys = list(table.primary_key.columns.keys())
                     connection.execute(statement.on_conflict_do_update(index_elements=keys,

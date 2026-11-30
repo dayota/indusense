@@ -1,5 +1,6 @@
 """Orchestration du parcours v2 ; le catalogue et les données ont leurs transactions propres."""
 import csv
+import copy
 import hashlib
 import io
 import json
@@ -26,6 +27,7 @@ from . import bronze_storage as legacy
 from .preparation import editable, exact_files, files_for, materialize, public_file
 from .workflow import locked_version, record
 from . import model_database
+from .source_archive import checked_path
 
 
 def contract_schema(root):
@@ -174,7 +176,8 @@ def contract_editor(engine, version_id, data, root):
         for choice in data.files:
             file = files[choice.id]
             if readonly and file['saved_yaml']:
-                generated = parse_contracts(file['saved_yaml'])
+                overlay=connection.scalar(sa.select(db.bronze_assessments.c.enrichment).where(db.bronze_assessments.c.model_version_id==version_id)) or {}
+                generated = copy.deepcopy(overlay.get(str(file['id'])) or parse_contracts(file['saved_yaml']))
             else:
                 local_csv = local_contracts.read(connection, version_id, file, root)[1] if file['format'] == 'csv' else None
                 if local_csv is not None:
@@ -264,9 +267,11 @@ def inspect_files(files, root, directory, texts=None, *, connection):
         source = materialize(file, Path(directory) / str(file["id"]))
         expected = local_contracts.source_path(connection, file['model_version_id'], file, root)
         legacy_path = f"uploads/{file['id']}/{file['filename']}"
+        allowed_paths=(expected,legacy_path)
+        if text==file['saved_yaml']:allowed_paths+=(expected.replace('/bronze/inputs/','/inputs/'),)
         for item in items:
             declared = item.get("source", {})
-            if not isinstance(declared, dict) or declared.get("path") not in (expected, legacy_path) or declared.get("format") != file["format"].upper():
+            if not isinstance(declared, dict) or declared.get("path") not in allowed_paths or declared.get("format") != file["format"].upper():
                 raise ValueError(f"{file['filename']}: source.path doit désigner {expected} et le format doit correspondre au fichier")
             overrides[declared['path']] = source['path']
         configs.extend(items)
@@ -391,7 +396,7 @@ def generate_identities(engine, version_id, root):
         reports = []
         for file in files:
             report = generate_contract_identity(by_file[file['id']], inspector, Path(root) / 'config/types.yaml')
-            relative = local_contracts.source_directory(connection, version_id) + '/artifacts/ingestion-' + file['filename'] + '.md'
+            relative = local_contracts.source_directory(connection, version_id) + '/bronze/artifacts/ingestion-' + file['filename'] + '.md'
             path = checked_path(root, relative)
             reports.append((file, relative, path, report))
         # Ne publier aucun rapport si l'une des sources ou recettes est refusée.
@@ -436,7 +441,8 @@ def generate_migration(engine, version_id, root):
         files = files_for(connection, version_id)
         if not files: raise ValueError("Au moins un fichier est requis")
         plan, _, _, _ = reviewed_plan(files, root, folder, connection)
-        directory = Path(root) / "artifacts/bronze/migrations"
+        from .local_contracts import source_directory
+        directory = checked_path(root, source_directory(connection,version_id) + '/bronze/artifacts/migrations')
         directory.mkdir(parents=True, exist_ok=True)
         (directory / (plan["hash"] + ".py")).write_text(plan["script"], encoding="utf-8")
         connection.execute(db.preparations.update().where(db.preparations.c.model_version_id == version_id).values(migration=plan, approved_hash=None))
@@ -531,7 +537,8 @@ def _create(engine, version_id, data, root, progress=None):
                             records_rejected=report["records_rejected"], report=report, dictionary=dictionary, completed_at=sa.func.now()))
                         record(journal, version_id, "bronze_batch_finished", {"filename": file["filename"], "batch_id": str(batch_id), "status": report["status"]})
                     progress("Publication des rapports d'ingestion")
-                    path = loader.write_artifacts(root, report, dictionary)
+                    directory = checked_path(root,prep['archive_directory'] + '/bronze/artifacts/' + str(batch_id))
+                    path = loader.write_artifacts(root, report, dictionary, directory=directory)
                     with engine.begin() as journal:
                         journal.execute(db.ingestion_batches_log.update().where(db.ingestion_batches_log.c.batch_id == batch_id).values(artifact_path=path))
                     outcomes.append(report)
@@ -585,13 +592,17 @@ def workspace(engine, version_id):
                 # Un sceau seul ne suffit pas : les deux artefacts doivent être disponibles.
                 publications = {(batch["target_table"], batch["source_hash"], batch["config_hash"]) for batch in batches
                     if batch["status"] in ("SUCCESS", "PARTIAL", "SKIPPED") and batch["artifact_path"]}
-                result["can_validate"] = bool(expected) and expected <= successful and expected <= publications and version["status"] == "ingestion-bronze" and not version["read_only"]
-                result["can_validate"] = result["can_validate"] and all(
+                result["data_ready"] = bool(expected) and expected <= successful and expected <= publications
+                result["data_ready"] = result["data_ready"] and all(
                     table["rows"] == sum(item["report"]["records_read"] for item in completed if item["target"] == table["name"])
                     for table in tables)
         finally:
             target.dispose()
-    result["data_ready"] = result["can_validate"]
+    result.setdefault('data_ready',False)
+    from . import bronze_assessment
+    with engine.connect() as connection:
+        result['analysis_ready']=bronze_assessment.status(connection,version_id,files,dict(prep)) if prep and prep['database_name'] else False
+    result['can_validate']=result['data_ready'] and result['analysis_ready'] and version['status']=='ingestion-bronze' and not version['read_only']
     with engine.connect() as connection:
         execution = connection.execute(sa.select(db.bronze_executions.c.status).where(db.bronze_executions.c.model_version_id == version_id)
             .order_by(db.bronze_executions.c.created_at.desc()).limit(1)).scalar_one_or_none()
@@ -612,7 +623,9 @@ def validate(engine, version_id):
 
 def _validate(engine, version_id):
     state = workspace(engine, version_id)
-    if not state["can_validate"]: raise HTTPException(409, "Tous les lots et rapports doivent être scellés avant de valider Bronze")
+    if not state["can_validate"]: raise HTTPException(409, "Tous les lots doivent être scellés et une analyse approfondie à jour est requise avant de valider Bronze")
+    from .bronze_assessment import require_current
+    require_current(engine,version_id)
     with engine.begin() as connection:
         version = locked_version(connection, version_id)
         if version["status"] != "ingestion-bronze": raise HTTPException(409, "Étape Bronze déjà validée")
@@ -693,9 +706,10 @@ def export(engine, version_id, root):
             files = files_for(connection, version_id)
             manifest = {"model_version_id": str(version_id), "migration": state["migration"], "approved_hash": state["approved_hash"], "files": []}
             for index, file in enumerate(files):
-                source_path = parse_contracts(file['saved_yaml'])[0]['source']['path'].lstrip('/')
+                from .source_archive import input_path
+                source_path = input_path(state['archive_directory'],file['filename'])
                 bundle.writestr(source_path, bytes(file["content"]))
-                contract_path = f"config/bronze/{index:02d}-{file['id']}.yml"
+                contract_path = f"{state['archive_directory']}/bronze/contracts/{index:02d}-{file['id']}.yml"
                 bundle.writestr(contract_path, file["saved_yaml"])
                 if file['report']:
                     identity_path = (file['summary'] or {}).get('identity_path')
@@ -705,8 +719,8 @@ def export(engine, version_id, root):
             bundle.writestr("config/schema/bronze.v2.schema.json", (root / "config/schema/bronze.v2.schema.json").read_bytes())
             bundle.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             for batch in state["batches"]:
-                bundle.writestr(f"artifacts/bronze/{batch['batch_id']}/ingestion-report.json", json.dumps(batch["report"], ensure_ascii=False, default=str))
-                bundle.writestr(f"artifacts/bronze/{batch['batch_id']}/data-dictionary.json", json.dumps(batch["dictionary"], ensure_ascii=False, default=str))
+                bundle.writestr(f"{state['archive_directory']}/bronze/artifacts/{batch['batch_id']}/ingestion-report.json", json.dumps(batch["report"], ensure_ascii=False, default=str))
+                bundle.writestr(f"{state['archive_directory']}/bronze/artifacts/{batch['batch_id']}/data-dictionary.json", json.dumps(batch["dictionary"], ensure_ascii=False, default=str))
         archive.seek(0)
         return archive
     except BaseException:

@@ -153,7 +153,8 @@ class VersionStatusTests(PostgresWorkflowCase):
                 self.assertEqual(row['id'], version_id)
                 self.assertEqual(row['status'], 'ingestion-bronze')
                 self.assertFalse(row['read_only'])
-                self.assertEqual(connection.scalar(text('SELECT version_num FROM bronze.alembic_version')), '0001_initial')
+                from alembic.script import ScriptDirectory
+                self.assertEqual(connection.scalar(text('SELECT version_num FROM bronze.alembic_version')), ScriptDirectory.from_config(Config(str(ROOT/'apps/api/alembic.ini'))).get_current_head())
         finally:
             engine.dispose()
             with self.admin() as admin:
