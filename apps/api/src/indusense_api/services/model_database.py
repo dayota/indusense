@@ -55,9 +55,13 @@ def synchronize(engine, version_id):
                 runs = [dict(row) for row in source.execute(sa.select(db.bronze_executions).where(db.bronze_executions.c.model_version_id.in_(ids))).mappings()]
                 silver_preps = [dict(row) for row in source.execute(sa.select(db.silver_preparations).where(db.silver_preparations.c.model_version_id.in_(ids))).mappings()]
                 silver_runs = [dict(row) for row in source.execute(sa.select(db.silver_executions).where(db.silver_executions.c.model_version_id.in_(ids))).mappings()]
+                gold_preps=[dict(row) for row in source.execute(sa.select(db.gold_preparations).where(db.gold_preparations.c.model_version_id.in_(ids))).mappings()]
+                gold_runs=[dict(row) for row in source.execute(sa.select(db.gold_executions).where(db.gold_executions.c.model_version_id.in_(ids))).mappings()]
                 bronze_assessments=[dict(row) for row in source.execute(sa.select(db.bronze_assessments).where(db.bronze_assessments.c.model_version_id.in_(ids))).mappings()]
             from .silver_storage import tracking_tables
             optional = [(table, silver_preps if table.name=='silver_preparations' else silver_runs) for table in tracking_tables() if sa.inspect(connection).has_table(table.name,schema='versionning')]
+            from .gold_storage import tracking_tables as gold_tracking
+            optional += [(table,gold_preps if table.name=='gold_preparations' else gold_runs) for table in gold_tracking() if sa.inspect(connection).has_table(table.name,schema='versionning')]
             for table, records in [(versions, model_versions), (transitions, events), (batches, logs), (executions, runs)] + optional:
                 actual_columns={column['name'] for column in sa.inspect(connection).get_columns(table.name,schema=table.schema)}
                 for row in records:
@@ -73,6 +77,9 @@ def synchronize(engine, version_id):
                         silver = next((item for item in silver_preps if item['model_version_id']==row['id']), None)
                         execution = next((item for item in silver_runs if silver and item['id']==silver['current_run']), None)
                         if execution: values['metrics']['silver'] = (execution['report'] or {}).get('metrics',{})
+                        gold_prep=next((item for item in gold_preps if item['model_version_id']==row['id']),None)
+                        gold_run=next((item for item in gold_runs if gold_prep and item['id']==gold_prep['current_run']),None)
+                        if gold_run:values['metrics']['gold']=(gold_run['report'] or {}).get('metrics',{})
                         assessment=next((item for item in bronze_assessments if item['model_version_id']==row['id']),None)
                         if assessment and assessment['analysis']:
                             values['metrics']['bronze_analysis']={'analysis_id':assessment['analysis']['id'],'questions':len(assessment['analysis']['questions']),'enrichment_revision':assessment['revision'],'tables':{name:{key:table[key] for key in ('rows','distinct_rows','raw_distinct_rows','exact_duplicate_rows')} for name,table in assessment['analysis']['tables'].items()}}

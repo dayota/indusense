@@ -69,7 +69,7 @@ def convert_column(values, spec, types):
     if converter == "integer":
         # Éviter l’arrondi par float pour les grands identifiants numériques.
         converted = CONVERTERS["decimal"](series, options)
-        converted = converted.map(lambda value: value if value is not None and value == value.to_integral_value() else None)
+        converted = converted.map(lambda value: value if not pd.isna(value) and value == value.to_integral_value() else None)
     else:
         converted = CONVERTERS[converter](series, options)
     if "allowed" in spec:

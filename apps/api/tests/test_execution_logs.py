@@ -62,6 +62,7 @@ class ExecutionLogTests(PostgresWorkflowCase):
         self.assertNotIn('confidentielle', str(page))
 
     def test_invalid_scope_and_cursor_are_rejected(self):
-        for query in [{'stage': 'gold'}, {'stage': 'bronze', 'after': -1}, {'stage': 'bronze', 'limit': 201}, {'stage': 'bronze', 'execution_id': 'bad'}]:
+        self.assertEqual(self.client.get(self.url,params={'stage':'gold'}).status_code,200)
+        for query in [{'stage': 'promotion'}, {'stage': 'bronze', 'after': -1}, {'stage': 'bronze', 'limit': 201}, {'stage': 'bronze', 'execution_id': 'bad'}]:
             self.assertEqual(self.client.get(self.url, params=query).status_code, 422)
         self.assertEqual(self.client.get(f'/api/model-versions/{uuid4()}/execution-logs?stage=bronze').status_code, 404)

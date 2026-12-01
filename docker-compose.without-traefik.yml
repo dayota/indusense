@@ -69,6 +69,7 @@ services:
       - ./config:/workspace/config:ro
       - ./datas:/workspace/datas:ro
       - ./datas/ingestion:/workspace/datas/ingestion
+      - ./datas/dvc-store:/workspace/datas/dvc-store
       - ./artifacts:/workspace/artifacts
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]

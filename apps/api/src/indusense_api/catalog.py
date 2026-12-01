@@ -307,3 +307,17 @@ silver_executions = Table("silver_executions", metadata,
     CheckConstraint("status IN ('QUEUED','RUNNING','REVIEW','SUCCESS','FAILED')", name="ck_silver_v2_execution_status"))
 Index("uq_silver_active_execution", silver_executions.c.model_version_id, unique=True,
       postgresql_where=silver_executions.c.status.in_(["QUEUED", "RUNNING"]))
+
+gold_preparations=Table('gold_preparations',metadata,
+    Column('model_version_id',Uuid,ForeignKey('bronze.model_versions.id'),primary_key=True),
+    Column('revision',Integer,nullable=False,server_default='0'),Column('config',JSONB),Column('config_hash',String(64)),
+    Column('analysis',JSONB),Column('analysis_hash',String(64)),Column('migration',JSONB),Column('approved_hash',String(64)),
+    Column('decisions',JSONB,nullable=False,server_default='{}'),Column('state',String(16),nullable=False,server_default='draft'),
+    Column('current_run',Uuid),Column('publication',JSONB),timestamp(),
+    CheckConstraint("state IN ('draft','prepared','complete')",name='ck_gold_preparation_state'))
+gold_executions=Table('gold_executions',metadata,identifier(),
+    Column('model_version_id',Uuid,ForeignKey('bronze.model_versions.id'),nullable=False),Column('status',String(16),nullable=False),
+    Column('phase',Text,nullable=False),Column('body',JSONB,nullable=False),Column('report',JSONB),Column('error',Text),
+    timestamp(),Column('completed_at',DateTime(timezone=True)),
+    CheckConstraint("status IN ('QUEUED','RUNNING','REVIEW','SUCCESS','FAILED')",name='ck_gold_execution_status'))
+Index('uq_gold_active_execution',gold_executions.c.model_version_id,unique=True,postgresql_where=gold_executions.c.status.in_(['QUEUED','RUNNING']))

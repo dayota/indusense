@@ -1,7 +1,7 @@
 export interface ProcessingLog {
   id: number
   created_at: string
-  stage: 'bronze' | 'silver'
+  stage: 'bronze' | 'silver' | 'gold'
   execution_id: string
   operation: 'ingestion' | 'analysis'
   message: string

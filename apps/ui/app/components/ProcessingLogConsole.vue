@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ProcessingLog, ProcessingLogPage, ProcessingLogConnection } from '~/types/processing-log'
-const props = withDefaults(defineProps<{ versionId?: string; stage?: 'bronze' | 'silver'; executionId?: string; operation?: 'ingestion' | 'analysis' }>(), { stage: 'bronze' })
+const props = withDefaults(defineProps<{ versionId?: string; stage?: 'bronze' | 'silver' | 'gold'; executionId?: string; operation?: 'ingestion' | 'analysis' }>(), { stage: 'bronze' })
 const emit = defineEmits<{ entries: [value: ProcessingLog[]]; connection: [value: ProcessingLogConnection] }>()
 const baseURL = useApiBase()
 const lines = ref<ProcessingLog[]>([])

@@ -1,0 +1,1044 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "kind": {
+      "const": "GOLD"
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "observations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source_table": {
+          "type": "string"
+        },
+        "entity_column": {
+          "type": "string"
+        },
+        "time_column": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string"
+        },
+        "end": {
+          "type": "string"
+        },
+        "cadence": {
+          "enum": [
+            "source",
+            "calendar"
+          ]
+        },
+        "step_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "justification": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_table",
+        "entity_column",
+        "time_column",
+        "start",
+        "end",
+        "cadence",
+        "step_seconds",
+        "entities",
+        "justification"
+      ]
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source_table": {
+            "type": "string"
+          },
+          "entity_column": {
+            "type": "string"
+          },
+          "time_column": {
+            "type": "string"
+          },
+          "available_column": {
+            "type": "string"
+          },
+          "availability_justification": {
+            "type": "string"
+          },
+          "column": {
+            "type": "string"
+          },
+          "segment_column": {
+            "type": "string"
+          },
+          "justification": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"
+          },
+          "type": {
+            "enum": [
+              "IDENTIFIER",
+              "NUMBER",
+              "TEXT",
+              "INTEGER",
+              "DECIMAL",
+              "BOOLEAN",
+              "DATE",
+              "TIME",
+              "TIMESTAMP",
+              "TIMESTAMPTZ"
+            ]
+          },
+          "sql_type": {
+            "$ref": "#/$defs/postgresql_silver_type"
+          },
+          "method": {
+            "enum": [
+              "last",
+              "lag",
+              "mean",
+              "median",
+              "min",
+              "max",
+              "sum",
+              "std",
+              "count",
+              "trend",
+              "missing-ratio",
+              "age"
+            ]
+          },
+          "availability": {
+            "enum": [
+              "",
+              "column",
+              "event-time-assumption"
+            ]
+          },
+          "window_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lag_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "min_points": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "include_current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source_table",
+          "entity_column",
+          "time_column",
+          "available_column",
+          "availability_justification",
+          "column",
+          "segment_column",
+          "justification",
+          "name",
+          "type",
+          "sql_type",
+          "method",
+          "availability",
+          "window_seconds",
+          "lag_seconds",
+          "min_points",
+          "include_current"
+        ]
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source_table": {
+          "type": "string"
+        },
+        "entity_column": {
+          "type": "string"
+        },
+        "time_column": {
+          "type": "string"
+        },
+        "available_column": {
+          "type": "string"
+        },
+        "value_column": {
+          "type": "string"
+        },
+        "as_of": {
+          "type": "string"
+        },
+        "justification": {
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "",
+            "binary-event",
+            "future-value",
+            "none"
+          ]
+        },
+        "horizon_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "consolidation_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "matching": {
+          "enum": [
+            "",
+            "source-validated",
+            "entity-time-reviewed"
+          ]
+        },
+        "positive_values": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "coverage": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "entity": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "justification": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "entity",
+              "from",
+              "to",
+              "source",
+              "justification"
+            ]
+          }
+        },
+        "censor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "source_table": {
+              "type": "string"
+            },
+            "entity_column": {
+              "type": "string"
+            },
+            "time_column": {
+              "type": "string"
+            },
+            "available_column": {
+              "type": "string"
+            },
+            "justification": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_table",
+            "entity_column",
+            "time_column",
+            "available_column",
+            "justification"
+          ]
+        }
+      },
+      "required": [
+        "source_table",
+        "entity_column",
+        "time_column",
+        "available_column",
+        "value_column",
+        "as_of",
+        "justification",
+        "method",
+        "horizon_seconds",
+        "consolidation_seconds",
+        "matching",
+        "positive_values",
+        "coverage",
+        "censor"
+      ]
+    },
+    "partitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "",
+            "chronological",
+            "groups",
+            "random"
+          ]
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "purge_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "stratify": {
+          "type": "boolean"
+        },
+        "justification": {
+          "type": "string"
+        },
+        "train": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "type": "string"
+            },
+            "end": {
+              "type": "string"
+            },
+            "entities": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "ratio": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "entities",
+            "ratio"
+          ]
+        },
+        "validation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "type": "string"
+            },
+            "end": {
+              "type": "string"
+            },
+            "entities": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "ratio": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "entities",
+            "ratio"
+          ]
+        },
+        "test": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "type": "string"
+            },
+            "end": {
+              "type": "string"
+            },
+            "entities": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "ratio": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "entities",
+            "ratio"
+          ]
+        }
+      },
+      "required": [
+        "mode",
+        "seed",
+        "purge_seconds",
+        "stratify",
+        "justification",
+        "train",
+        "validation",
+        "test"
+      ]
+    },
+    "preprocessing": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "type": "string"
+          },
+          "imputation": {
+            "enum": [
+              "none",
+              "median",
+              "most-frequent",
+              "constant"
+            ]
+          },
+          "constant": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "encoding": {
+            "enum": [
+              "none",
+              "one-hot",
+              "ordinal"
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "scaler": {
+            "enum": [
+              "none",
+              "standard",
+              "robust",
+              "min-max"
+            ]
+          },
+          "justification": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "column",
+          "imputation",
+          "constant",
+          "encoding",
+          "categories",
+          "scaler",
+          "justification"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "kind",
+    "purpose",
+    "observations",
+    "features",
+    "target",
+    "partitions",
+    "preprocessing"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "postgresql_native_type": {
+      "type": "string",
+      "description": "Types PostgreSQL natifs et alias SQL documentés, sans types personnalisés ni pseudo-types.",
+      "enum": [
+        "ACLITEM",
+        "BIGINT",
+        "BIGSERIAL",
+        "BIT",
+        "BIT VARYING",
+        "BOOL",
+        "BOOLEAN",
+        "BOX",
+        "BPCHAR",
+        "BYTEA",
+        "CHAR",
+        "CHARACTER",
+        "CHARACTER VARYING",
+        "CID",
+        "CIDR",
+        "CIRCLE",
+        "DATE",
+        "DATEMULTIRANGE",
+        "DATERANGE",
+        "DECIMAL",
+        "DOUBLE PRECISION",
+        "FLOAT",
+        "FLOAT4",
+        "FLOAT8",
+        "INET",
+        "INT",
+        "INT2",
+        "INT2VECTOR",
+        "INT4",
+        "INT4MULTIRANGE",
+        "INT4RANGE",
+        "INT8",
+        "INT8MULTIRANGE",
+        "INT8RANGE",
+        "INTEGER",
+        "INTERVAL",
+        "JSON",
+        "JSONB",
+        "JSONPATH",
+        "LINE",
+        "LSEG",
+        "MACADDR",
+        "MACADDR8",
+        "MONEY",
+        "NAME",
+        "NUMERIC",
+        "NUMMULTIRANGE",
+        "NUMRANGE",
+        "OID",
+        "OIDVECTOR",
+        "PATH",
+        "PG_LSN",
+        "PG_SNAPSHOT",
+        "POINT",
+        "POLYGON",
+        "REAL",
+        "REGCLASS",
+        "REGCOLLATION",
+        "REGCONFIG",
+        "REGDICTIONARY",
+        "REGNAMESPACE",
+        "REGOPER",
+        "REGOPERATOR",
+        "REGPROC",
+        "REGPROCEDURE",
+        "REGROLE",
+        "REGTYPE",
+        "SERIAL",
+        "SERIAL2",
+        "SERIAL4",
+        "SERIAL8",
+        "SMALLINT",
+        "SMALLSERIAL",
+        "TEXT",
+        "TID",
+        "TIME",
+        "TIME WITH TIME ZONE",
+        "TIME WITHOUT TIME ZONE",
+        "TIMESTAMP",
+        "TIMESTAMP WITH TIME ZONE",
+        "TIMESTAMP WITHOUT TIME ZONE",
+        "TIMESTAMPTZ",
+        "TIMETZ",
+        "TSMULTIRANGE",
+        "TSQUERY",
+        "TSRANGE",
+        "TSTZMULTIRANGE",
+        "TSTZRANGE",
+        "TSVECTOR",
+        "TXID_SNAPSHOT",
+        "UUID",
+        "VARBIT",
+        "VARCHAR",
+        "XID",
+        "XID8",
+        "XML"
+      ]
+    },
+    "postgresql_silver_type": {
+      "type": "string",
+      "description": "Type natif PostgreSQL, éventuellement paramétré ou sous forme de tableau. Ne contient aucune expression SQL.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/postgresql_native_type"
+        },
+        {
+          "pattern": "^(?:ACLITEM|BIGINT|BIT|BIT VARYING|BOOL|BOOLEAN|BOX|BPCHAR|BYTEA|CHAR|CHARACTER|CHARACTER VARYING|CID|CIDR|CIRCLE|DATE|DATEMULTIRANGE|DATERANGE|DECIMAL|DOUBLE PRECISION|FLOAT|FLOAT4|FLOAT8|INET|INT|INT2|INT2VECTOR|INT4|INT4MULTIRANGE|INT4RANGE|INT8|INT8MULTIRANGE|INT8RANGE|INTEGER|INTERVAL|JSON|JSONB|JSONPATH|LINE|LSEG|MACADDR|MACADDR8|MONEY|NAME|NUMERIC|NUMMULTIRANGE|NUMRANGE|OID|OIDVECTOR|PATH|PG_LSN|PG_SNAPSHOT|POINT|POLYGON|REAL|REGCLASS|REGCOLLATION|REGCONFIG|REGDICTIONARY|REGNAMESPACE|REGOPER|REGOPERATOR|REGPROC|REGPROCEDURE|REGROLE|REGTYPE|SMALLINT|TEXT|TID|TIME|TIME WITH TIME ZONE|TIME WITHOUT TIME ZONE|TIMESTAMP|TIMESTAMP WITH TIME ZONE|TIMESTAMP WITHOUT TIME ZONE|TIMESTAMPTZ|TIMETZ|TSMULTIRANGE|TSQUERY|TSRANGE|TSTZMULTIRANGE|TSTZRANGE|TSVECTOR|TXID_SNAPSHOT|UUID|VARBIT|VARCHAR|XID|XID8|XML)(?:\\[\\])+$"
+        },
+        {
+          "pattern": "^(?:NUMERIC|DECIMAL)\\(\\s*[1-9][0-9]*\\s*(?:,\\s*-?[0-9]+\\s*)?\\)(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^(?:CHARACTER VARYING|CHARACTER|VARCHAR|CHAR|BPCHAR|BIT VARYING|VARBIT|BIT)\\(\\s*[1-9][0-9]*\\s*\\)(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^(?:TIME|TIMESTAMP)\\(\\s*[0-6]\\s*\\)(?: WITH(?:OUT)? TIME ZONE)?(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^(?:TIMETZ|TIMESTAMPTZ|INTERVAL)\\(\\s*[0-6]\\s*\\)(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^FLOAT\\(\\s*(?:[1-9]|[1-4][0-9]|5[0-3])\\s*\\)(?:\\[\\])*$"
+        },
+        {
+          "pattern": "^INTERVAL (?:YEAR(?: TO MONTH)?|MONTH|DAY(?: TO (?:HOUR|MINUTE|SECOND))?|HOUR(?: TO (?:MINUTE|SECOND))?|MINUTE(?: TO SECOND)?|SECOND)(?:\\(\\s*[0-6]\\s*\\))?(?:\\[\\])*$"
+        }
+      ]
+    },
+    "merge_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "concat",
+            "date-time-utc"
+          ]
+        },
+        "separator": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "concat"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "separator"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "date-time-utc"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "separator": false
+            }
+          }
+        }
+      ]
+    },
+    "normalize_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "min-max"
+        },
+        "group_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "method"
+      ]
+    },
+    "standardize_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "z-score"
+        },
+        "ddof": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "group_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "method",
+        "ddof"
+      ]
+    },
+    "encode_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "one-hot",
+            "ordinal"
+          ]
+        },
+        "drop_first": {
+          "type": "boolean"
+        },
+        "categories": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "one-hot"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "drop_first"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ordinal"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "categories"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "one-hot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "categories": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ordinal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "drop_first": false
+            }
+          }
+        }
+      ]
+    },
+    "pseudonymize_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "hmac-sha256"
+        },
+        "secret_ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "method",
+        "secret_ref"
+      ]
+    },
+    "deduplicate_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "strict",
+            "key"
+          ]
+        },
+        "aggregations": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "enum": [
+              "identical",
+              "min",
+              "max",
+              "sum",
+              "mean",
+              "median"
+            ]
+          }
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "key"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "aggregations"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "strict"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "aggregations": false
+            }
+          }
+        }
+      ]
+    },
+    "impute_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "mean",
+            "median",
+            "forward-fill"
+          ]
+        },
+        "group_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "order_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "max_gap_rows": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "method",
+        "order_by",
+        "max_gap_rows"
+      ]
+    },
+    "outlier_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "iqr",
+            "z-score",
+            "mad"
+          ]
+        },
+        "group_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "ddof": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ]
+        }
+      },
+      "required": [
+        "method",
+        "threshold"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "z-score"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ddof"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "iqr"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ddof": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "mad"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ddof": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

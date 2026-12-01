@@ -9,6 +9,7 @@ from indusense_ingestion.paths import project_root
 from .database import create_database_engine
 from .monitoring import instrument
 from .routers import health, workflow, silver, bronze, silver_v2, execution_logs, dashboards, model_management
+from .routers import gold
 
 
 def create_app(engine=None, resource_root=None):
@@ -19,13 +20,21 @@ def create_app(engine=None, resource_root=None):
         from .services import bronze_execution, silver_execution
         app.state.bronze_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="bronze")
         app.state.silver_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="silver")
+        app.state.gold_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='gold')
         try:
             bronze_execution.resume(app.state.engine, app.state.resource_root, app.state.bronze_executor)
             silver_execution.resume(app.state.engine, app.state.resource_root, app.state.silver_executor)
+            from .services import gold_service
+            from sqlalchemy import select
+            from . import catalog as db
+            with app.state.engine.connect() as connection:
+                pending=connection.scalars(select(db.gold_executions.c.id).where(db.gold_executions.c.status.in_(['QUEUED','RUNNING']))).all()
+            for run_id in pending:app.state.gold_executor.submit(gold_service.run,app.state.engine,app.state.resource_root,run_id)
             yield
         finally:
             app.state.bronze_executor.shutdown(wait=True)
             app.state.silver_executor.shutdown(wait=True)
+            app.state.gold_executor.shutdown(wait=True)
             if engine is None:
                 app.state.engine.dispose()
 
@@ -46,6 +55,7 @@ def create_app(engine=None, resource_root=None):
     app.include_router(execution_logs.router)
     app.include_router(dashboards.router)
     app.include_router(model_management.router)
+    app.include_router(gold.router)
 
     @app.exception_handler(SQLAlchemyError)
     async def database_error(request, error):

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 const value = defineModel<unknown>({ required: true })
-const props = defineProps<{ label: string; disabled?: boolean }>()
+const props = defineProps<{ label: string; disabled?: boolean;scalarOnly?:boolean }>()
 const kind = computed(() => value.value === null ? 'null' : Array.isArray(value.value) ? 'array' : typeof value.value === 'object' ? 'object' : typeof value.value === 'number' ? 'number' : typeof value.value === 'boolean' ? 'boolean' : 'string')
 const fieldName = ref('')
-const items = [{label:'Texte',value:'string'},{label:'Nombre',value:'number'},{label:'Booléen',value:'boolean'},{label:'NULL',value:'null'},{label:'Liste',value:'array'},{label:'Objet',value:'object'}]
+const items = computed(()=>[{label:'Texte',value:'string'},{label:'Nombre',value:'number'},{label:'Booléen',value:'boolean'},{label:'NULL',value:'null'},{label:'Liste',value:'array'},{label:'Objet',value:'object'}].filter(item=>!props.scalarOnly || ['string','number','boolean'].includes(item.value)))
 function changeKind(next: string) { value.value = ({string:'',number:undefined,boolean:undefined,null:null,array:[],object:{}} as Record<string,unknown>)[next]; selectedKind.value = next }
 const selectedKind = ref(kind.value)
 watch(value, next => { if(next !== undefined) selectedKind.value = kind.value }, {deep:true})

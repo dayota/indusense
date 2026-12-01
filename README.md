@@ -727,3 +727,43 @@ Routes : `GET /api/models/{id}/export`,
 `POST /api/models/import/preview`, `POST /api/models/import` (multipart : `file`,
 `name`), `DELETE /api/models/{id}` et `DELETE /api/model-versions/{id}` (JSON :
 `confirmation`). Limites : 512 Mio compressés, 4 Gio décompressés, 20 000 entrées.
+
+## Préparation Gold
+
+Le palier Gold utilise le contrat global [gold.v1.schema.json](config/schema/gold.v1.schema.json)
+et les routes `/api/model-versions/{id}/gold/v1`. Le Silver doit être validé et
+son empreinte de contenu doit correspondre à son sceau final.
+
+Le parcours comporte six onglets : contrat, observations/features, labels et revue
+métier, partitions/contrôles de fuite, migration/chargement, rapports finaux.
+La cible et la disponibilité des mesures peuvent rester à définir pendant
+l’exploration. Elles doivent être explicites avant la publication. Les features
+emploient des fenêtres passées par entité, les dates de disponibilité et les
+segments déclarés ; aucune cible inconnue n’est remplacée par un négatif.
+Les négatifs exigent une couverture documentée. Les labels non mûrs et censurés
+restent conservés hors des partitions supervisées. Les rapprochements à revoir
+doivent être confirmés ou exclus avec justification.
+
+Après simulation, l’utilisateur relit la migration et approuve l’ingestion dans
+`"<version>-gold"`. Les exécutions sont durables et rejouables ; les erreurs
+d’insertion sont conservées dans `_ingestion_errors`. Les contrôles vérifient le
+schéma, les données, les registres de labels/filiation/partitions/exclusions,
+les empreintes Parquet et les références Git/DVC avant `Valider Gold`.
+Cette validation ouvre le statut `training`. Les politiques d’imputation,
+d’encodage et de mise à l’échelle sont seulement déclarées : aucun `fit`, modèle
+ni SMOTE n’est exécuté dans le Gold canonique.
+
+Les livrables sont archivés dans
+`datas/ingestion/<modèle>/<version>/gold/artifacts/<run_id>/` : Parquet, fiche
+dataset Markdown, manifeste, partitions, labels, exclusions et publication.
+Le dépôt Git de données et le cache DVC sont séparés du dépôt de l’application,
+dans `datas/dvc-store/repository/`, avec une réserve locale persistante dans
+`datas/dvc-store/reserve/`. Les commits/tags automatiques concernent uniquement
+ce dépôt de données. Le code de l’application n’est jamais commité par l’API.
+Ce répertoire est ignoré par Git et monté en écriture dans les deux variantes
+Compose ; il doit appartenir à l’UID/GID configuré pour l’API.
+
+Une perte de la réserve DVC ou un export altéré bloque la validation ; un échec
+de publication peut être repris sans réinsérer les lignes Gold déjà scellées.
+Une recette déjà ingérée reste figée et requiert une nouvelle version du modèle
+pour toute modification structurelle.

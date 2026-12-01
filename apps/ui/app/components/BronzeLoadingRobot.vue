@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { createProcessingScene } from '~/utils/processing-scene'
 import type { ProcessingLog, ProcessingLogConnection } from '~/types/processing-log'
-const props = withDefaults(defineProps<{ phase?: string; versionId?: string; stage?: 'bronze' | 'silver'; executionId?: string; operation?: 'ingestion' | 'analysis'; preview?: boolean }>(), { phase: 'Préparation du chargement…', stage: 'bronze', preview: false })
+const props = withDefaults(defineProps<{ phase?: string; versionId?: string; stage?: 'bronze' | 'silver' | 'gold'; executionId?: string; operation?: 'ingestion' | 'analysis'; preview?: boolean }>(), { phase: 'Préparation du chargement…', stage: 'bronze', preview: false })
 const sceneHost = useTemplateRef<HTMLDivElement>('sceneHost')
 const sceneReady = ref(false), unavailable = ref(false), userPaused = ref(false), reducedMotion = ref(false)
 const monitorFocused = ref(false)

@@ -490,6 +490,9 @@ def import_model(engine, root, stream, name):
                     if table is db.silver_preparations:
                         if row['state'] == 'draft': row.update(analysis=None, analysis_hash=None, migration=None, approved_hash=None, manifest=None)
                         else: row.update(migration=None, approved_hash=None)
+                    if table is db.gold_preparations:
+                        if row['state']=='draft':row.update(analysis=None,analysis_hash=None,migration=None,approved_hash=None)
+                        else:row.update(migration=None,approved_hash=None)
                     if table is db.ingestion_batches_log: row['config_hash'] = hashes.get(row['config_hash'], row['config_hash'])
                     if table is db.history: row.pop('id')
                     chunk.append(typed_row_partial(table, row))
