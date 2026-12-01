@@ -22,6 +22,7 @@ class DatasetIdentitySkillTests(unittest.TestCase):
         for folder in ("config", "packages/ingestion/src"):
             (self.project / folder).parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(ROOT / folder, self.project / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "packages/ingestion/tests/fixtures/contracts", self.project / "config/contracts", dirs_exist_ok=True)
         (self.project / "docs").mkdir()
         shutil.copy2(ROOT / "docs/ingestion-contracts.md", self.project / "docs/ingestion-contracts.md")
         (self.project / "datas").mkdir()
@@ -73,6 +74,22 @@ class DatasetIdentitySkillTests(unittest.TestCase):
         report = Path(summary["path"]).read_text()
         reference = (ROOT / "artifacts/ingestion/identities/20261120/releves_incidents_143453.md").read_text()
         self.assertEqual(report.split("## Column list")[1], reference.split("## Column list")[1])
+
+    def test_repeated_csv_and_sql_runs_reuse_reports_without_writes(self):
+        (self.project / "datas/schema.sql").write_text("CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (1);")
+        for source, contract in (("datas/example.csv", "config/contracts/example.yaml"), ("datas/schema.sql", None)):
+            with self.subTest(source=source):
+                first = self.run_skill(source, contract)
+                self.assertEqual(first.returncode, 0, first.stderr)
+                summary = json.loads(first.stdout)
+                self.assertTrue(summary["created"])
+                before = self.snapshot()
+                repeated = self.run_skill(source, contract)
+                self.assertEqual(repeated.returncode, 0, repeated.stderr)
+                reused = json.loads(repeated.stdout)
+                self.assertFalse(reused["created"])
+                self.assertEqual(reused["path"], summary["path"])
+                self.assertEqual(self.snapshot(), before)
 
     def test_main_stops_before_any_write(self):
         (self.project / "datas/example.sql").write_text("CREATE TABLE t (id INTEGER);")

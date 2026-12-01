@@ -274,6 +274,15 @@ fichiers originaux ; les anciens contrats v1 et décisions humaines ne sont pas
 appliqués au nouveau parcours.
 Le bouton **Journal** affiche la timeline de la version dans un panneau latéral.
 
+Une nouvelle analyse approfondie Bronze remplace la précédente après réussite du
+calcul et publication. Les fichiers courants sont `bronze/artifacts/analyses/report.json`
+et `report.md` ; les rapports finaux sont actualisés dans `bronze/artifacts/final-reports/`.
+Les anciens sous-dossiers UUID et copies JSON par empreinte sont retirés à cette occasion,
+sans accumulation de fichiers d’analyse. Si le calcul échoue, le dernier résultat reste
+disponible. Chaque exécution reste tracée dans le journal en base ; les réponses métier
+encore applicables sont conservées. Une analyse ciblée sur une table conserve les résultats
+à jour des autres tables dans le rapport courant.
+
 ### Statuts des versions de modèle
 
 Chaque version possède exactement un statut parmi `ingestion-bronze`, `ingestion-silver`, `ingestion-gold`, `training`, `challenger` et `champion`. Une nouvelle version commence en `ingestion-bronze`, même si elle reprend les datasets d’un champion. La migration attribue aussi ce statut aux versions préexistantes.
@@ -349,6 +358,9 @@ le plan avec `python -m indusense_api.services.ingestion_layout --root .`, puis 
 `--apply` sur une branche de travail. La migration refuse les conflits de contenu, les
 liens symboliques et les ingestions en cours. Elle vérifie les empreintes, publie les
 nouvelles copies, met à jour les index puis retire les anciennes copies identiques.
+Les rapports d’ingestion et dictionnaires Bronze sont regroupés dans
+`bronze/artifacts/ingestions/<batch_id>/`, y compris dans l’export ZIP. La migration
+déplace aussi les anciens dossiers de lots placés directement dans `bronze/artifacts/`.
 Les recettes et rapports historiques scellés conservent leur contenu et leur empreinte ;
 le lecteur résout leurs anciennes références `/<modele>/<version>/inputs/` vers
 `/<modele>/<version>/bronze/inputs/`. Le journal conserve la trace du déplacement.
@@ -474,7 +486,7 @@ Le catalogue central `bronze.ingestion_batches_log` conserve chaque tentative da
 des transactions séparées, même en cas de rollback. Les statuts sont RUNNING,
 SUCCESS, PARTIAL, FAILED ou SKIPPED. Les rapports JSON et dictionnaires, avec
 section `transformations`, sont conservés en base et publiés sous
-`datas/ingestion/<modele>/<version>/bronze/artifacts/<batch_id>/` dans l’API
+`datas/ingestion/<modele>/<version>/bronze/artifacts/ingestions/<batch_id>/` dans l’API
 (la CLI autonome sans modèle conserve `artifacts/bronze/<batch_id>/`). Les dérivations futures y sont distinguées des
 casts effectués. Une interruption de publication peut être réparée par rejeu sans
 duplication. La création de base est hors transaction ; une interruption entre sa

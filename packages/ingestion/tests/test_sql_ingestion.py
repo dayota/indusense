@@ -1,6 +1,7 @@
 import hashlib
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -9,6 +10,7 @@ import pandas as pd
 from sqlglot.errors import ParseError
 
 from indusense_ingestion.contracts import load_type_catalog
+from indusense_ingestion.ingestion import PARIS
 from indusense_ingestion.sql_ingestion import analyze_table, generate_sql_identity, parse_sql_source
 
 
@@ -139,9 +141,25 @@ class SQLIngestionTests(unittest.TestCase):
         before = result["path"].read_bytes()
         with patch("indusense_ingestion.sql_ingestion.datetime") as clock:
             clock.now.return_value = result["begin"]
+            repeated = generate_sql_identity(self.source, root=self.root)
+            self.assertEqual(repeated["path"], result["path"])
+            self.assertFalse(repeated["created"])
+            self.source.write_text("CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (-3), (5);")
             with self.assertRaises(FileExistsError):
                 generate_sql_identity(self.source, root=self.root)
         self.assertEqual(result["path"].read_bytes(), before)
+
+    def test_only_changed_sql_reports_are_saved_across_days(self):
+        start = datetime(2026, 11, 20, 12, tzinfo=PARIS)
+        reports = []
+        for day, kind in enumerate(("INTEGER", "INTEGER", "NUMERIC")):
+            with patch("indusense_ingestion.sql_ingestion.datetime") as clock:
+                clock.now.return_value = start + timedelta(days=day)
+                reports.append(self.generate(f"CREATE TABLE t (n {kind}); INSERT INTO t VALUES (1);"))
+        self.assertEqual([r["created"] for r in reports], [True, False, True])
+        self.assertEqual(reports[0]["path"], reports[1]["path"])
+        self.assertFalse((self.root / "artifacts/ingestion/identities/20261121").exists())
+        self.assertEqual(len(list(self.root.rglob("example_*.md"))), 2)
 
 
 if __name__ == "__main__":

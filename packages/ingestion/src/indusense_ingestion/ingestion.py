@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from .contracts import CONVERTERS, load_configuration, load_type_catalog
+from .report_storage import save_report
 
 from .paths import project_root, types_catalog
 PARIS = ZoneInfo("Europe/Paris")
@@ -217,15 +218,11 @@ def generate_identity(source, output_stem, *, contract_path, types_path=None, ro
     columns, issues = infer_columns(frame, contract, types)
     metadata["notes"].extend(issues)
     statistics = compute_statistics(columns)
-    output_dir = root / "artifacts" / "ingestion" / "identities" / begin.strftime("%Y%m%d")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / f"{output_stem}_{begin:%H%M%S}.md"
     end = datetime.now(PARIS)
     report = render_markdown(metadata, frame, columns, statistics, begin, end)
-    with output.open("x", encoding="utf-8") as stream:
-        stream.write(report)
+    output, created = save_report(report, root=root, stem=output_stem, begin=begin)
     return {
-        "path": output, "rows": len(frame), "cols": len(frame.columns),
+        "path": output, "created": created, "rows": len(frame), "cols": len(frame.columns),
         "columns": columns, "statistics": statistics, "notes": metadata["notes"],
         "begin": begin, "end": end,
     }

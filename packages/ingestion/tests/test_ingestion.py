@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,7 +11,7 @@ import yaml
 
 from indusense_ingestion.contracts import CONVERTERS, load_configuration, load_type_catalog
 from indusense_ingestion.ingestion import (
-    compute_statistics, generate_identity, infer_columns, propose_contract,
+    PARIS, compute_statistics, generate_identity, infer_columns, propose_contract,
 )
 from indusense_ingestion.sql_ingestion import generate_sql_identity
 
@@ -145,12 +146,35 @@ class IngestionTests(unittest.TestCase):
         report = result["path"].read_text()
         self.assertIn("20/11/2026", report)
         self.assertIn("| code | IDENTITY |", report)
-        # Rejouer avec la même heure doit préserver le rapport existant.
+        # Un résultat identique réutilise le fichier, même à la même seconde.
         with patch("indusense_ingestion.ingestion.datetime") as clock:
             clock.now.return_value = result["begin"]
+            repeated = generate_identity(source, "example", contract_path=self.root / "contract.yaml", types_path=self.types_path, root=self.root)
+            self.assertEqual(repeated["path"], result["path"])
+            self.assertFalse(repeated["created"])
+            source.write_text("code;day\n0009;22/11/2026\n")
             with self.assertRaises(FileExistsError):
                 generate_identity(source, "example", contract_path=self.root / "contract.yaml", types_path=self.types_path, root=self.root)
         self.assertEqual(result["path"].read_text(), report)
+
+    def test_only_changed_csv_reports_are_saved_across_days(self):
+        self.load({"code": {"type": "IDENTITY"}, "amount": {"type": "FLOAT"}})
+        source = self.root / "example.csv"
+        options = dict(contract_path=self.root / "contract.yaml", types_path=self.types_path, root=self.root)
+        start = datetime(2026, 11, 20, 12, tzinfo=PARIS)
+        reports = []
+        # A, A, B, A : le retour à une ancienne valeur doit être historisé.
+        for day, value in enumerate((10, 10, 20, 10)):
+            source.write_text(f"code;amount\n0007;{value}\n")
+            with patch("indusense_ingestion.ingestion.datetime") as clock:
+                clock.now.return_value = start + timedelta(days=day)
+                reports.append(generate_identity(source, "example", **options))
+        self.assertEqual([r["created"] for r in reports], [True, False, True, True])
+        self.assertEqual(reports[0]["path"], reports[1]["path"])
+        self.assertFalse((self.root / "artifacts/ingestion/identities/20261121").exists())
+        self.assertEqual(len(list(self.root.rglob("example_*.md"))), 3)
+        for report in (reports[0], reports[2], reports[3]):
+            self.assertTrue(report["path"].is_file())
 
     def test_existing_csv_reports_unchanged(self):
         for stem, contract, rows, cols in (("releves_incidents", "incidents", 1245, 18), ("telemetry", "telemetry", 135626, 7)):

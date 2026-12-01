@@ -57,25 +57,35 @@ def migrate(engine,root,*,apply=False):
         for version in versions:
             if not version['archive_directory']:continue
             directory=checked_path(root,version['archive_directory'])
+            version_batches=[batch for batch in batches if batch['model_version_id']==version['model_version_id']]
+            batch_ids={str(batch['batch_id']) for batch in version_batches}
+            def artifact_tree(source,destination,skip=()):
+                source=checked(source)
+                if not source.exists():return
+                for item in sorted(source.iterdir()):
+                    checked(item)
+                    if item.name in skip:continue
+                    target=destination/'ingestions'/item.name if item.name in batch_ids else destination/item.name
+                    if item.is_dir():tree(item,target)
+                    else:add(item,target)
             tree(directory/'inputs',directory/'bronze/inputs')
             for stage in ('bronze','silver','gold'):
                 tree(directory/'_contracts'/stage,directory/stage/'contracts')
-                tree(directory/'artifacts'/stage,directory/stage/'artifacts')
+                if stage=='bronze':artifact_tree(directory/'artifacts'/stage,directory/stage/'artifacts')
+                else:tree(directory/'artifacts'/stage,directory/stage/'artifacts')
             if (directory/'_contracts').exists():
                 for item in (directory/'_contracts').iterdir():
                     if item.is_file():add(item,directory/'bronze/contracts'/item.name)
-            if (directory/'artifacts').exists():
-                for item in (directory/'artifacts').iterdir():
-                    if item.name not in ('bronze','silver','gold'):tree(item,directory/'bronze/artifacts'/item.name) if item.is_dir() else add(item,directory/'bronze/artifacts'/item.name)
+            artifact_tree(directory/'artifacts',directory/'bronze/artifacts',skip=('bronze','silver','gold'))
             for item in sorted((directory.parent/'_contracts').glob('*.yml')):
                 add(item,directory.parent/'_contracts/bronze'/item.name)
             migration=version['migration']
             if migration and migration.get('hash'):
                 name=migration['hash']+'.py'
                 add(root/'artifacts/bronze/migrations'/name,directory/'bronze/artifacts/migrations'/name)
-            for batch in batches:
-                if batch['model_version_id']!=version['model_version_id'] or not batch['artifact_path']:continue
-                destination=directory/'bronze/artifacts'/str(batch['batch_id'])
+            for batch in version_batches:
+                if not batch['artifact_path']:continue
+                destination=directory/'bronze/artifacts/ingestions'/str(batch['batch_id'])
                 tree(root/batch['artifact_path'],destination)
                 artifact_updates.append((batch['batch_id'],str(destination.relative_to(root))))
         plan=[{'source':str(source.relative_to(root)),'destination':str(destination.relative_to(root)),'sha256':digest} for (source,destination),digest in moves.items()]
