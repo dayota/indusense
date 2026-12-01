@@ -12,7 +12,7 @@ import tempfile
 from collections import Counter
 from datetime import datetime,timezone
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID,uuid4
 
 import sqlalchemy as sa
 import yaml
@@ -197,18 +197,42 @@ def final_report(report,contracts,revision):
     return '\n'.join(lines)+'\n'
 
 
+def clear_analysis_archives(root,prep):
+    """Retirer les anciennes sorties générées après publication du rapport courant."""
+    relative=prep['archive_directory']+'/bronze/artifacts'
+    analyses=source_archive.checked_path(root,relative+'/analyses')
+    if analyses.is_dir():
+        for folder in analyses.iterdir():
+            try:
+                if str(UUID(folder.name))!=folder.name:continue
+            except ValueError:continue
+            if folder.is_symlink() or not folder.is_dir():continue
+            for name in ('report.json','report.md'):
+                path=source_archive.checked_path(root,relative+'/analyses/'+folder.name+'/'+name)
+                if path.is_file():path.unlink()
+            # Préserver tout fichier supplémentaire qui n’appartient pas au générateur.
+            try:folder.rmdir()
+            except OSError:pass
+    final=source_archive.checked_path(root,relative+'/final-reports')
+    for path in final.glob('report-*.json'):
+        digest=path.stem.removeprefix('report-')
+        if len(digest)!=64 or any(char not in '0123456789abcdef' for char in digest):continue
+        if path.is_symlink() or not path.is_file():continue
+        if hashlib.sha256(path.read_bytes()).hexdigest()==digest:path.unlink()
+
+
 def publish(root,prep,report,contracts,revision,answers=None):
     if answers is not None:
         from .bronze_questions import annotated
         report=annotated(report,answers)
-    directory=source_archive.checked_path(root,prep['archive_directory']+'/bronze/artifacts')
+    relative=prep['archive_directory']+'/bronze/artifacts'
     value={**report,'contracts':contracts,'enrichment_revision':revision}
     text=json.dumps(value,ensure_ascii=False,indent=2,allow_nan=False)
     markdown=final_report(report,contracts,revision)
-    for folder in (directory/'analyses'/report['id'],directory/'final-reports'):
+    for area in ('analyses','final-reports'):
+        folder=source_archive.checked_path(root,relative+'/'+area)
         atomic(folder/'report.json',text);atomic(folder/'report.md',markdown)
-    snapshot_name=hashlib.sha256(text.encode()).hexdigest()
-    atomic(directory/'final-reports'/f'report-{snapshot_name}.json',text)
+    clear_analysis_archives(root,prep)
 
 
 def metadata_editable(connection,version):

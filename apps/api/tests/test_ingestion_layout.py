@@ -43,7 +43,7 @@ class IngestionLayoutTests(PostgresWorkflowCase):
                 connection.execute(db.preparation_files.update().where(db.preparation_files.c.id==file['id']).values(summary=summary))
             for batch in state['batches']:
                 old=self.root/'artifacts/bronze'/batch['batch_id'];old.parent.mkdir(parents=True,exist_ok=True)
-                (directory/'artifacts'/batch['batch_id']).rename(old)
+                (directory/'artifacts/ingestions'/batch['batch_id']).rename(old)
                 connection.execute(db.ingestion_batches_log.update().where(db.ingestion_batches_log.c.batch_id==UUID(batch['batch_id'])).values(artifact_path=str(old.relative_to(self.root))))
         dry=ingestion_layout.migrate(self.engine,self.root)
         self.assertFalse(dry['applied']);self.assertTrue(dry['files'])
@@ -57,6 +57,44 @@ class IngestionLayoutTests(PostgresWorkflowCase):
         source=SourceSpec('/'+archive['path'].replace('/bronze/inputs/','/inputs/'),'CSV','utf-8',None,',','\n')
         self.assertEqual(FilesystemSourceInspector(self.root).path(source),self.root/archive['path'])
         self.assertEqual(ingestion_layout.migrate(self.engine,self.root,apply=True)['files'],[])
+
+    def test_batch_artifacts_move_to_ingestions_without_changing_content(self):
+        self.stage();self.save();self.assertEqual(self.create().status_code,200)
+        state=self.state();directory=self.root/state['archive_directory']
+        batch=state['batches'][0];batch_id=UUID(batch['batch_id'])
+        canonical=directory/'bronze/artifacts/ingestions'/batch['batch_id']
+        contents={path.name:path.read_bytes() for path in canonical.iterdir()}
+        for area in ('bronze/artifacts','artifacts','artifacts/bronze'):
+            with self.subTest(area=area):
+                old=directory/area/batch['batch_id'];old.parent.mkdir(parents=True,exist_ok=True)
+                canonical.rename(old)
+                with self.engine.begin() as connection:
+                    connection.execute(db.ingestion_batches_log.update().where(db.ingestion_batches_log.c.batch_id==batch_id).values(artifact_path=str(old.relative_to(self.root))))
+                dry=ingestion_layout.migrate(self.engine,self.root)
+                self.assertEqual(len(dry['files']),2)
+                self.assertTrue(old.is_dir());self.assertFalse(canonical.exists())
+                self.assertTrue(all(item['destination'].startswith(str(canonical.relative_to(self.root))+'/') for item in dry['files']))
+                ingestion_layout.migrate(self.engine,self.root,apply=True)
+                self.assertFalse(old.exists())
+                self.assertEqual({path.name:path.read_bytes() for path in canonical.iterdir()},contents)
+                self.assertEqual(len(list(directory.rglob('data-dictionary.json'))),1)
+                self.assertEqual(self.state()['batches'][0]['artifact_path'],str(canonical.relative_to(self.root)))
+                self.assertEqual(ingestion_layout.migrate(self.engine,self.root)['files'],[])
+
+    def test_conflicting_ingestion_destination_preserves_both_copies(self):
+        self.stage();self.save();self.assertEqual(self.create().status_code,200)
+        state=self.state();directory=self.root/state['archive_directory'];batch=state['batches'][0]
+        canonical=directory/'bronze/artifacts/ingestions'/batch['batch_id']
+        old=directory/'bronze/artifacts'/batch['batch_id'];canonical.rename(old)
+        canonical.mkdir();(canonical/'ingestion-report.json').write_bytes(b'different')
+        before=(old/'ingestion-report.json').read_bytes()
+        with self.engine.begin() as connection:
+            connection.execute(db.ingestion_batches_log.update().where(db.ingestion_batches_log.c.batch_id==UUID(batch['batch_id'])).values(artifact_path=str(old.relative_to(self.root))))
+        with self.assertRaisesRegex(ValueError,'Conflit de contenu'):
+            ingestion_layout.migrate(self.engine,self.root,apply=True)
+        self.assertEqual((old/'ingestion-report.json').read_bytes(),before)
+        self.assertEqual((canonical/'ingestion-report.json').read_bytes(),b'different')
+        self.assertEqual(self.state()['batches'][0]['artifact_path'],str(old.relative_to(self.root)))
 
     def test_conflicting_destination_is_rejected_without_modifying_original(self):
         self.stage()

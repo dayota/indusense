@@ -1,6 +1,8 @@
 import copy
+import hashlib
 import json
 import unittest
+from unittest.mock import patch
 from uuid import UUID,uuid4
 import sqlalchemy as sa
 import yaml
@@ -60,6 +62,40 @@ class BronzeAssessmentTests(PostgresWorkflowCase):
         self.assertEqual(before['files'][0]['saved_yaml'],self.state()['files'][0]['saved_yaml'])
         self.assertEqual(self.client.get(self.base+'/deep-analysis/export').status_code,200)
         self.assertEqual(self.client.post(self.base+'/validate').status_code,200)
+
+    def test_reanalysis_replaces_files_and_removes_legacy_analysis_archives(self):
+        first=self.analyze()
+        directory=self.root/self.state()['archive_directory']/'bronze/artifacts'
+        ingestions={str(path.relative_to(directory)):path.read_bytes() for path in (directory/'ingestions').rglob('*') if path.is_file()}
+        # Simuler les sorties de l’ancien stockage par UUID et empreinte.
+        legacy=directory/'analyses'/first['report']['id'];legacy.mkdir(exist_ok=True)
+        (legacy/'report.json').write_text(json.dumps(first['report']))
+        (legacy/'report.md').write_text('Ancien rapport')
+        raw=json.dumps(first['report']).encode()
+        (directory/'final-reports'/f'report-{hashlib.sha256(raw).hexdigest()}.json').write_bytes(raw)
+        other=self.root/'datas/ingestion/autre/2/bronze/artifacts/analyses'
+        other.mkdir(parents=True);(other/'report.json').write_text('Autre version')
+        second=self.analyze()
+        self.assertNotEqual(first['report']['id'],second['report']['id'])
+        self.assertEqual({path.name for path in (directory/'analyses').iterdir()},{'report.json','report.md'})
+        self.assertEqual({path.name for path in (directory/'final-reports').iterdir()},{'report.json','report.md'})
+        for area in ('analyses','final-reports'):
+            self.assertEqual(json.loads((directory/area/'report.json').read_text())['id'],second['report']['id'])
+        self.assertEqual((other/'report.json').read_text(),'Autre version')
+        self.assertEqual({str(path.relative_to(directory)):path.read_bytes() for path in (directory/'ingestions').rglob('*') if path.is_file()},ingestions)
+        with self.engine.connect() as connection:
+            events=connection.execute(sa.select(db.history.c.details).where(db.history.c.model_version_id==UUID(self.version),db.history.c.action=='bronze_deep_analysis_completed').order_by(db.history.c.id)).scalars().all()
+        self.assertEqual([event['analysis_id'] for event in events],[first['report']['id'],second['report']['id']])
+
+    def test_failed_reanalysis_preserves_previous_files_and_catalog_analysis(self):
+        first=self.analyze()
+        directory=self.root/self.state()['archive_directory']/'bronze/artifacts'
+        before={str(path.relative_to(directory)):path.read_bytes() for path in directory.rglob('*') if path.is_file()}
+        with patch.object(bronze_assessment.silver_analysis,'analyze',side_effect=ValueError('Analyse interrompue')):
+            with self.assertRaisesRegex(ValueError,'Analyse interrompue'):
+                bronze_assessment.run(self.engine,UUID(self.version),{},self.root)
+        self.assertEqual({str(path.relative_to(directory)):path.read_bytes() for path in directory.rglob('*') if path.is_file()},before)
+        self.assertEqual(self.client.get(self.base+'/deep-analysis').json()['report']['id'],first['report']['id'])
 
     def test_unique_numeric_column_skips_frequency_but_keeps_other_analyses(self):
         target=bronze_storage.version_engine(self.engine,self.target_name)

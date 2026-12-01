@@ -537,7 +537,7 @@ def _create(engine, version_id, data, root, progress=None):
                             records_rejected=report["records_rejected"], report=report, dictionary=dictionary, completed_at=sa.func.now()))
                         record(journal, version_id, "bronze_batch_finished", {"filename": file["filename"], "batch_id": str(batch_id), "status": report["status"]})
                     progress("Publication des rapports d'ingestion")
-                    directory = checked_path(root,prep['archive_directory'] + '/bronze/artifacts/' + str(batch_id))
+                    directory = checked_path(root,prep['archive_directory'] + '/bronze/artifacts/ingestions/' + str(batch_id))
                     path = loader.write_artifacts(root, report, dictionary, directory=directory)
                     with engine.begin() as journal:
                         journal.execute(db.ingestion_batches_log.update().where(db.ingestion_batches_log.c.batch_id == batch_id).values(artifact_path=path))
@@ -719,8 +719,8 @@ def export(engine, version_id, root):
             bundle.writestr("config/schema/bronze.v2.schema.json", (root / "config/schema/bronze.v2.schema.json").read_bytes())
             bundle.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             for batch in state["batches"]:
-                bundle.writestr(f"{state['archive_directory']}/bronze/artifacts/{batch['batch_id']}/ingestion-report.json", json.dumps(batch["report"], ensure_ascii=False, default=str))
-                bundle.writestr(f"{state['archive_directory']}/bronze/artifacts/{batch['batch_id']}/data-dictionary.json", json.dumps(batch["dictionary"], ensure_ascii=False, default=str))
+                bundle.writestr(f"{state['archive_directory']}/bronze/artifacts/ingestions/{batch['batch_id']}/ingestion-report.json", json.dumps(batch["report"], ensure_ascii=False, default=str))
+                bundle.writestr(f"{state['archive_directory']}/bronze/artifacts/ingestions/{batch['batch_id']}/data-dictionary.json", json.dumps(batch["dictionary"], ensure_ascii=False, default=str))
         archive.seek(0)
         return archive
     except BaseException:

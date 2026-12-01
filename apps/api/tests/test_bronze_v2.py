@@ -110,6 +110,7 @@ class BronzeV2Tests(PostgresWorkflowCase):
         for log in logs:
             self.assertIn("transformations", log["report"])
             self.assertIn("transformations", log["dictionary"])
+            self.assertEqual(log['artifact_path'],f"{state['archive_directory']}/bronze/artifacts/ingestions/{log['batch_id']}")
             self.assertTrue((self.root / log["artifact_path"] / "data-dictionary.json").is_file())
 
     def test_threshold_rolls_back_and_failure_is_durable_replay_uses_same_database(self):
@@ -420,3 +421,13 @@ class BronzeV2Tests(PostgresWorkflowCase):
             archive.extractall(folder)
             configs, _, _ = configuration(Path(folder), None)
             self.assertEqual(len(configs), 1)
+        self.assertEqual(self.create().status_code,200)
+        state=self.state()
+        response=self.client.get(self.base+'/export')
+        self.assertEqual(response.status_code,200)
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            for batch in state['batches']:
+                directory=f"{state['archive_directory']}/bronze/artifacts/ingestions/{batch['batch_id']}"
+                self.assertEqual(json.loads(archive.read(directory+'/ingestion-report.json')),batch['report'])
+                self.assertEqual(json.loads(archive.read(directory+'/data-dictionary.json')),batch['dictionary'])
+                self.assertNotIn(f"{state['archive_directory']}/bronze/artifacts/{batch['batch_id']}/ingestion-report.json",archive.namelist())
