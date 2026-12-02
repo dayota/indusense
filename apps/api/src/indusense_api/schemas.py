@@ -18,6 +18,14 @@ class BusinessAnswersInput(BaseModel):
     answers:list[BusinessAnswer]=Field(min_length=1,max_length=5000)
 
 
+class BusinessQuestionInput(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    analysis_id:str=Field(min_length=1,max_length=64)
+    table:str=Field(min_length=1,max_length=128)
+    column:str|None=Field(default=None,min_length=1,max_length=128)
+    question:str=Field(min_length=1,max_length=4000)
+
+
 
 class ModelInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)

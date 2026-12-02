@@ -23,7 +23,8 @@ def context(engine,version_id):
     version,bronze,_,silver,target=silver_v2.context(engine,version_id);target.dispose()
     if not silver or silver['state']!='complete' or not silver['final_seal']:raise HTTPException(409,'Valider Silver avec son sceau final avant de préparer Gold')
     with engine.connect() as connection:prep=connection.execute(sa.select(db.gold_preparations).where(db.gold_preparations.c.model_version_id==version_id)).mappings().first()
-    catalog={table['name']:[column['target_name'] for column in table['columns']+table['derived_columns']] for table in silver['config']['tables']}
+    from indusense_ingestion.silver_privacy import output_columns
+    catalog={table['name']:[column['target_name'] for column in output_columns(table)] for table in silver['config']['tables']}
     return dict(version),dict(bronze),silver,catalog,dict(prep) if prep else None
 
 

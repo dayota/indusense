@@ -300,6 +300,85 @@ class BronzeAssessmentTests(PostgresWorkflowCase):
         self.assertTrue(imported.json()['report']['questions'][0]['dismissed'])
 
 
+    def test_manual_question_creation_validates_analysis_table_column_and_duplicates(self):
+        payload={'analysis_id':'unknown','table':'mesures','column':None,'question':'Quelle est la cadence attendue ?'}
+        self.assertEqual(self.client.post(self.base+'/questions',json=payload).status_code,409)
+        state=self.analyze();payload['analysis_id']=state['report']['id']
+        for change in ({'table':'inconnue'},{'column':'inconnue'},{'question':'   '},{'question':'x'*4001},{'origin':'manual'}):
+            with self.subTest(change=list(change)):
+                self.assertEqual(self.client.post(self.base+'/questions',json={**payload,**change}).status_code,422)
+        self.assertEqual(self.client.post(self.base+'/questions',json={**payload,'analysis_id':'ancienne'}).status_code,409)
+        response=self.client.post(self.base+'/questions',json=payload)
+        self.assertEqual(response.status_code,201,response.text)
+        questions=response.json()['report']['questions']
+        manual=next(item for item in questions if item.get('origin')=='manual')
+        self.assertEqual((manual['table'],manual['column'],manual['count'],manual['answer_revision']),('mesures','—',None,0))
+        self.assertEqual({item['id'] for item in questions if item.get('origin')!='manual'},{item['id'] for item in state['report']['questions']})
+        self.assertEqual(response.json()['report']['id'],state['report']['id'])
+        self.assertTrue(response.json()['ready'])
+        self.assertEqual(self.client.post(self.base+'/questions',json=payload).status_code,409)
+        samples=self.client.get(self.base+f"/questions/{manual['id']}/samples?limit=2")
+        self.assertEqual(samples.status_code,200,samples.text)
+        self.assertEqual(samples.json()['scope'],'table-preview');self.assertEqual(len(samples.json()['rows']),2)
+        self.assertIsNone(samples.json()['anomaly_count'])
+        with self.engine.connect() as connection:
+            event=connection.execute(sa.select(db.history.c.details).where(db.history.c.model_version_id==UUID(self.version),db.history.c.action=='bronze_business_question_added')).scalar_one()
+        self.assertEqual(event['question_id'],manual['id'])
+
+    def test_manual_questions_survive_reanalysis_and_all_answer_exchange_formats(self):
+        from indusense_api.services import business_questions_markdown,business_questions_pdf
+        state=self.analyze()
+        response=self.client.post(self.base+'/questions',json={'analysis_id':state['report']['id'],'table':'mesures','column':'value','question':'Pourquoi ces mesures sont-elles constantes ?\nPeut-on confirmer leur unité ?'})
+        self.assertEqual(response.status_code,201,response.text)
+        manual=next(item for item in response.json()['report']['questions'] if item.get('origin')=='manual')
+        identity=manual['id']
+        for format in ('json','md','pdf'):
+            exported=self.client.get(self.base+'/questions/export?format='+format)
+            self.assertEqual(exported.status_code,200)
+            document=exported.json() if format=='json' else (business_questions_markdown.read(exported.content) if format=='md' else business_questions_pdf.read(exported.content))
+            question=next(item for item in document['questions'] if item['id']==identity)
+            self.assertEqual(question['question'],manual['question']);self.assertIsNone(question['count'])
+            if format=='md':self.assertNotIn('**Observations :** None',exported.text)
+            # Réimporter réellement chaque format avec une nouvelle réponse.
+            question['answer']='Réponse importée depuis '+format
+            if format=='json':content=json.dumps(document)
+            elif format=='md':content=business_questions_markdown.export(document)
+            else:content=business_questions_pdf.export(document)
+            imported=self.client.post(self.base+'/questions/import',files={'file':('questions.'+format,content)})
+            self.assertEqual(imported.status_code,200,imported.text)
+            updated=next(item for item in imported.json()['report']['questions'] if item['id']==identity)
+            self.assertEqual(updated['answer'],question['answer'])
+        repeated=self.analyze()
+        retained=next(item for item in repeated['report']['questions'] if item['id']==identity)
+        self.assertEqual(retained['answer'],'Réponse importée depuis pdf')
+        self.assertEqual(retained['question'],manual['question']);self.assertEqual(retained['origin'],'manual')
+        self.assertEqual(retained['answer_revision'],3)
+        payload={'analysis_id':repeated['report']['id'],'answers':[{'id':identity,'answer':'Question déjà résolue en atelier métier.','revision':3,'dismissed':True}]}
+        dismissed=self.client.post(self.base+'/questions/answers',json=payload)
+        self.assertEqual(dismissed.status_code,200,dismissed.text)
+        saved=next(item for item in self.analyze()['report']['questions'] if item['id']==identity)
+        self.assertTrue(saved['dismissed']);self.assertEqual(saved['answer'],payload['answers'][0]['answer'])
+        root=self.root/self.state()['archive_directory']/'bronze/artifacts'
+        for area in ('analyses','final-reports'):
+            report=json.loads((root/area/'report.json').read_text())
+            self.assertEqual(next(item for item in report['questions'] if item['id']==identity)['answer'],saved['answer'])
+            self.assertIn(manual['question'],(root/area/'report.md').read_text())
+        self.assertEqual(self.client.post(self.base+'/validate').status_code,200)
+
+    def test_manual_questions_require_writable_version_and_do_not_change_bronze(self):
+        state=self.analyze();before=self.state()
+        target=bronze_storage.version_engine(self.engine,self.target_name)
+        try:
+            with target.connect() as connection:rows_before=connection.execute(sa.text('SELECT * FROM "1-bronze".mesures ORDER BY _row_number')).all()
+            response=self.client.post(self.base+'/questions',json={'analysis_id':state['report']['id'],'table':'mesures','column':'value','question':'Cette unité est-elle confirmée ?'})
+            self.assertEqual(response.status_code,201,response.text)
+            with target.connect() as connection:self.assertEqual(connection.execute(sa.text('SELECT * FROM "1-bronze".mesures ORDER BY _row_number')).all(),rows_before)
+        finally:target.dispose()
+        self.assertEqual(self.state()['files'][0]['saved_yaml'],before['files'][0]['saved_yaml'])
+        with self.engine.begin() as connection:connection.execute(db.model_versions.update().where(db.model_versions.c.id==UUID(self.version)).values(read_only=True))
+        self.assertEqual(self.client.post(self.base+'/questions',json={'analysis_id':state['report']['id'],'table':'mesures','question':'Nouvelle question interdite'}).status_code,409)
+
+
 class BronzeTableAssessmentTests(PostgresWorkflowCase):
     legacy_fixture=False
     state=BronzeV2Tests.state

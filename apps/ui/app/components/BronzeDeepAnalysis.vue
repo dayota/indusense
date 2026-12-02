@@ -39,6 +39,15 @@ async function perform(action:()=>Promise<void>) {
   finally {busy.value=false;emit('working',false)}
 }
 async function load(){state.value=await $fetch<BronzeAssessment>(`${prefix.value}/deep-analysis`,{baseURL});reset()}
+async function questionsUpdated(){
+  const keepSettings=optionsDirty.value,keepContracts=contractsDirty.value
+  try{
+    state.value=await $fetch<BronzeAssessment>(`${prefix.value}/deep-analysis`,{baseURL})
+    if(!keepSettings)settings.value=structuredClone(toRaw(state.value.report?.settings ?? state.value.defaults))
+    if(!keepContracts)contracts.value=structuredClone(toRaw(state.value.files))
+    emit('updated')
+  }catch{failure.value='Impossible d’actualiser les questions métier. Rechargez la page.'}
+}
 async function suggest(name:string){
   if(props.final || suggestions.value[name] || !settings.value || !state.value)return
   const initial=stable(settings.value.tables[name])
@@ -117,7 +126,15 @@ onMounted(()=>{void perform(async()=>{await load();if(analysisTable.value && !ta
           <div v-if="tableReport" class="space-y-4"><UAlert v-if="!tableCurrent(analysisTable)" color="warning" title="Résultats à actualiser" description="Les résultats affichés proviennent d’une analyse précédente. Relancez cette table avec les réglages actuels." /><BronzeAnalysisResults :analysis="tableReport" :config="analysisConfig" /></div>
           <UAlert v-else color="info" title="Aucun résultat pour cette table" description="Lancez son analyse depuis l’onglet Réglages." />
         </template>
-        <template #questions><UCard><template #header><h2 class="font-semibold">Questions proposées à l’équipe métier</h2></template><p class="mb-3 text-sm text-muted">Ces questions ne constituent ni une décision de correction ni un motif de suppression automatique.</p><UAlert v-if="tableReport && !tableCurrent(analysisTable)" color="warning" title="Questions à actualiser" description="Relancez l’analyse de cette table avec les réglages actuels pour actualiser les questions." class="mb-3" /><BronzeBusinessQuestions v-if="tableReport" :version-id="versionId" :analysis-id="state.report!.id" :questions="tableReport.questions" :editable="state.ready" @updated="load().then(()=>emit('updated'))" /><p v-if="!tableReport" class="text-sm text-muted">Lancez l’analyse de cette table depuis l’onglet Réglages pour générer les questions métier.</p><p v-else-if="!tableReport.questions.length" class="text-sm text-muted">Aucune question générée par les méthodes configurées.</p></UCard></template>
+        <template #questions>
+          <UCard>
+            <template #header><h2 class="font-semibold">Questions à l’équipe métier</h2></template>
+            <p class="mb-3 text-sm text-muted">Ajoutez vos questions aux propositions de l’analyse. Ces échanges ne constituent ni une décision de correction ni un motif de suppression automatique.</p>
+            <UAlert v-if="tableReport && !tableCurrent(analysisTable)" color="warning" title="Questions à actualiser" description="Relancez l’analyse de cette table avec les réglages actuels pour actualiser les questions." class="mb-3" />
+            <BronzeBusinessQuestions v-if="tableReport" :version-id="versionId" :analysis-id="state.report!.id" :questions="tableReport.questions" :editable="state.ready && !busy" allow-create :table="analysisTable" :columns="analysisConfig.columns.map(column=>column.target_name)" @updated="questionsUpdated" />
+            <p v-if="!tableReport" class="text-sm text-muted">Lancez l’analyse de cette table depuis l’onglet Réglages pour générer les questions métier.</p>
+          </UCard>
+        </template>
         <template #contracts>
         <UCard><template #header><h2 class="font-semibold">Contrat — {{ analysisTable }}</h2></template>
           <div class="space-y-4">

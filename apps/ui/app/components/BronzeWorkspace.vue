@@ -317,6 +317,7 @@ const actionLabel: Record<string, string> = {
   bronze_batch_finished: 'Lot d’ingestion terminé',
   bronze_contract_validated: 'Contrôle du contrat Bronze effectué',
   bronze_deep_analysis_completed:'Analyse approfondie Bronze terminée',
+  bronze_business_question_added:'Question métier ajoutée',
   bronze_contract_enriched:'Descriptions et déclarations dérivées Bronze enrichies',
   execution_log: 'Événement de traitement',
 }

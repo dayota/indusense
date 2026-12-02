@@ -5,6 +5,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from jsonschema import Draft202012Validator
+from .silver_privacy import dropped,validate_drops
 
 
 def digest(value):
@@ -23,7 +24,7 @@ def validate(config, sources, root):
     schema = json.loads((Path(root) / 'config/schema/silver.v1.schema.json').read_text())
     issues = [f'{".".join(map(str, error.path))}: {error.message}' for error in Draft202012Validator(schema).iter_errors(config)]
     if issues: raise ValueError('\n'.join(issues))
-    if not config['justification'].strip(): raise ValueError('Justifier le contrat')
+    validate_drops(config)
     names = [table['name'] for table in config['tables']]
     if len(names) != len(set(names)) or 'alembic_version' in names: raise ValueError('Noms de tables dupliqués ou réservés')
     targets = {table['name']: table for table in config['tables']}
@@ -41,7 +42,7 @@ def validate(config, sources, root):
                 if policy['time_column'] not in available or not {policy['valid_from'],policy['valid_to']}<=set(sources[join['source_table']]):raise ValueError('Colonnes de validité temporelle inconnues')
             available |= {join['source_table'] + '.' + name for name in sources[join['source_table']]}
         outputs = [column['target_name'] for column in table['columns'] + table['derived_columns']]
-        if not set(table['deduplication']['compare_columns'])<=available or not {column['source_name'] for column in table['columns']}<=set(table['deduplication']['compare_columns']):raise ValueError('Comparer explicitement toutes les colonnes sources contribuant à la table, au minimum')
+        if not set(table['deduplication']['compare_columns'])<=available or not {column['source_name'] for column in table['columns'] if not dropped(column)}<=set(table['deduplication']['compare_columns']):raise ValueError('Comparer explicitement toutes les colonnes sources contribuant à la table, au minimum')
         if len(outputs) != len(set(outputs)): raise ValueError('Colonnes cibles dupliquées')
         if not set(table['primary_key']) <= set(outputs): raise ValueError('Clé primaire inconnue')
         for column in table['columns']:
@@ -50,6 +51,7 @@ def validate(config, sources, root):
                 source, name = column['source_name'].split('.', 1)
             else: source, name = table['source_table'], column['source_name']
             covered.add((source, name))
+            if dropped(column):continue
             conversion = column['conversion']; parameters = conversion['parameters']; method = conversion['method']
             if column['type']=='NUMBER' and not str(column.get('unit','')).strip(): raise ValueError('Unité explicite requise pour NUMBER')
             if column['silver_type'].split('(')[0] in ('SERIAL','BIGSERIAL','SMALLSERIAL','SERIAL2','SERIAL4','SERIAL8'): raise ValueError('Déclarer un type entier natif ; Silver ne génère pas implicitement les identifiants sources')
@@ -65,7 +67,7 @@ def validate(config, sources, root):
             if column['privacy']['action'] == 'hmac' and not column['silver_type'].startswith(('TEXT', 'VARCHAR', 'CHARACTER VARYING')):
                 raise ValueError('La pseudonymisation HMAC produit un texte de 64 caractères')
             if column['privacy']['action'] == 'redact' and not column['nullable']:
-                raise ValueError('La suppression de valeur exige une colonne nullable')
+                raise ValueError('Le masquage par NULL (redact) exige une colonne nullable')
         known = {column['target_name'] for column in table['columns']}
         for derived in table['derived_columns']:
             if derived['type']=='NUMBER' and not str(derived.get('unit','')).strip():raise ValueError('Unité explicite requise pour une dérivation NUMBER')
@@ -115,5 +117,6 @@ def validate(config, sources, root):
             for item in value.values(): reasons(item)
         if isinstance(value, list):
             for item in value: reasons(item)
-    reasons(config)
+    # La description globale (et son ancien nom) est facultative ; les décisions restent justifiées.
+    for item in config.values(): reasons(item)
     return config

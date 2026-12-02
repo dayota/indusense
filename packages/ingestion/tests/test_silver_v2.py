@@ -28,6 +28,26 @@ def records(values):
 
 
 class SilverEngineTests(unittest.TestCase):
+    def test_global_description_is_optional_and_legacy_contracts_are_preserved(self):
+        legacy=contract([column('id')])
+        for metadata in ({}, {'description':''}, {'description':'Description facultative'},
+                         {'justification':''}, {'justification':'Ancien objectif'}):
+            with self.subTest(metadata=metadata):
+                config=copy.deepcopy(legacy);config.pop('justification');config.update(metadata)
+                before=copy.deepcopy(config)
+                self.assertEqual(validate(config,{'raw':['id']},ROOT),before)
+                self.assertEqual(config,before)
+
+    def test_optional_description_does_not_make_decision_justifications_optional(self):
+        config=contract([column('id')]);config.pop('justification')
+        for path in (('justification',),('deduplication','justification'),('columns',0,'privacy','justification')):
+            with self.subTest(path=path):
+                candidate=copy.deepcopy(config);value=candidate['tables'][0]
+                for key in path[:-1]:value=value[key]
+                value[path[-1]]=' '
+                with self.assertRaisesRegex(ValueError,'Toute décision doit être justifiée'):
+                    validate(candidate,{'raw':['id']},ROOT)
+
     def test_diagnostics_respect_reference_population_and_time(self):
         from indusense_ingestion.silver_diagnostics import diagnose,validate as check
         rows=[{'id':str(i),'data':{'x':i,'at':f'2026-01-01T00:{i:02}:00+00:00'}} for i in range(12)]

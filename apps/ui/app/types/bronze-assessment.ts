@@ -1,6 +1,6 @@
 import type { SilverAnalysis } from './silver'
 import type { BronzeContractConfig } from './contract'
-export interface BronzeBusinessQuestion {id:string;table:string;column:string;reason:string;count:number;question:string;answer:string;answer_revision:number;answered_at:string|null;dismissed:boolean}
+export interface BronzeBusinessQuestion {id:string;table:string;column:string;reason:string;count:number|null;question:string;answer:string;answer_revision:number;answered_at:string|null;dismissed:boolean;origin?:'manual';created_at?:string}
 export interface BronzeMethodSettings {methods:string[];rare_frequency:number;iqr:number;mad:number;zscore:number;max_examples:number}
 export interface BronzeTableAnalysisSettings extends BronzeMethodSettings {columns:Record<string,BronzeMethodSettings>}
 export interface BronzeAnalysisSettings extends BronzeMethodSettings {tables:Record<string,BronzeTableAnalysisSettings>}

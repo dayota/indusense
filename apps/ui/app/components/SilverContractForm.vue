@@ -1,12 +1,25 @@
 <script setup lang="ts">
 import type { SilverConfig, SilverTable, SilverState } from '~/types/silver'
+import { prefillSilverTable } from '~/utils/silver-prefill'
 const config = defineModel<SilverConfig>({ required: true })
-const props = defineProps<{ sources: SilverState['sources']; declarations?: SilverState['bronze_declarations']; columnTypes: string[]; postgresTypes: string[]; disabled: boolean }>()
+const description = computed({
+  get: () => config.value.description ?? config.value.justification ?? '',
+  set: (value: string) => { config.value.description = value; delete config.value.justification }
+})
+const props = defineProps<{ sources: SilverState['sources']; declarations?: SilverState['bronze_declarations']; bronzePrefill?:SilverState['bronze_prefill']; proposals?:SilverTable[]; columnTypes: string[]; postgresTypes: string[]; disabled: boolean;versionLocked?:boolean }>()
 const validity = ref<Record<string, boolean>>({})
 provide('silverJsonValidity', validity)
 defineExpose({ valid: computed(() => Object.values(validity.value).every(Boolean)) })
 const selected = ref(0)
 const table = computed(() => config.value.tables[selected.value])
+const diagnostic=computed(()=>props.bronzePrefill?.tables[table.value?.source_table ?? ''])
+const prefillNotice=ref('')
+function prefill(){if(!table.value)return;const count=prefillSilverTable(table.value,props.proposals ?? [],props.bronzePrefill?.ready ?? false);prefillNotice.value=count ? `${count} champ(s) vide(s) prérempli(s). Les valeurs déjà saisies ont été conservées. Vérifiez les propositions avant de sauvegarder.`:'Aucun champ vide compatible à compléter. Les choix déjà saisis restent conservés.'}
+function columnDiagnostic(name:string){
+  const key=name.includes('.') ? name : `${table.value?.source_table}.${name}`
+  const separator=key.indexOf('.')
+  return props.bronzePrefill?.tables[key.slice(0,separator)]?.columns[key.slice(separator+1)]
+}
 const sourceToAdd = ref('')
 const sourceColumns = computed(() => table.value ? [...(props.sources[table.value.source_table] ?? []).map(column => column.target_name), ...table.value.joins.flatMap(join => (props.sources[join.source_table] ?? []).map(column => `${join.source_table}.${column.target_name}`))] : [])
 const outputs = computed(() => table.value ? [...table.value.columns, ...table.value.derived_columns].map(column => column.target_name).filter(Boolean) : [])
@@ -44,9 +57,10 @@ function addDeclaration(declaration: NonNullable<SilverState['bronze_declaration
 <template>
   <div class="space-y-5">
     <div class="grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
-      <UFormField label="Version du contrat" required><UInput v-model="config.version" :disabled="disabled" class="w-full" placeholder="1.0.0" /></UFormField>
-      <UFormField label="Objectif et justification du modèle relationnel" required><UInput v-model="config.justification" :disabled="disabled" class="w-full" /></UFormField>
+      <UFormField label="Version du contrat" required><UInput v-model="config.version" :disabled="disabled || versionLocked" class="w-full" placeholder="1.0.0" /></UFormField>
+      <UFormField label="Description (optionnelle)"><UInput v-model="description" :disabled="disabled" class="w-full" /></UFormField>
     </div>
+    <UAlert v-if="prefillNotice" color="info" :description="prefillNotice" />
     <div class="grid items-start gap-4 md:grid-cols-[max-content_minmax(0,1fr)]">
       <nav aria-label="Tables du contrat Silver" class="flex min-w-64 flex-col gap-2 rounded-lg border border-default p-2 md:sticky md:top-0">
         <UButton v-for="(item,index) in config.tables" :key="index" :label="item.name || 'Nouvelle table'" icon="i-lucide-table-2" :variant="selected === index ? 'soft' : 'ghost'" :color="selected === index ? 'primary' : 'neutral'" class="justify-start" @click="selected = index" />
@@ -54,6 +68,13 @@ function addDeclaration(declaration: NonNullable<SilverState['bronze_declaration
       </nav>
       <UCard v-if="table" class="min-w-0">
         <template #header><div class="flex items-center justify-between gap-3"><h2 class="font-semibold">{{ table.name || 'Table Silver' }}</h2><UButton v-if="!disabled" label="Retirer la table" color="error" variant="ghost" @click="removeTable" /></div></template>
+        <div class="mb-4 space-y-3 rounded-lg border border-default bg-elevated/30 p-3">
+          <p class="text-sm font-medium">Préremplissage depuis Bronze — étape 6</p>
+          <p v-if="diagnostic" class="text-sm text-muted">{{ diagnostic.rows.toLocaleString('fr-FR') }} lignes · {{ diagnostic.exact_duplicate_rows.toLocaleString('fr-FR') }} copies exactes observées<span v-if="diagnostic.declared_key.length"> · Clé déclarée en Bronze : {{ diagnostic.declared_key.join(', ') }} (à confirmer en Silver)</span></p>
+          <p class="text-xs text-muted">Les métadonnées et conversions Identité proposées restent à vérifier. Les NULL, valeurs distinctes et doublons observés ne définissent pas automatiquement une contrainte métier. Clés, nullabilité non déclarée en Bronze, confidentialité, règles et seuils restent des choix explicites.</p>
+          <UButton v-if="!disabled" label="Préremplir les champs vides depuis Bronze" icon="i-lucide-sparkles" color="neutral" :disabled="!bronzePrefill?.ready || !diagnostic" @click="prefill" />
+          <p v-if="!bronzePrefill?.ready" class="text-xs text-warning">Une analyse approfondie Bronze à jour est nécessaire pour les propositions fondées sur les observations.</p>
+        </div>
         <UTabs :items="[{label:'Général',slot:'general'},{label:'Colonnes',slot:'columns'},{label:'Dérivations et qualité',slot:'rules'},{label:'Relations et jointures',slot:'relations'}]" :unmount-on-hide="false" variant="link">
           <template #general><div class="space-y-4 pt-4">
             <div class="grid gap-3 md:grid-cols-2"><UFormField label="Table cible" required><UInput v-model="table.name" :disabled="disabled" class="w-full" /></UFormField><UFormField label="Source Bronze" required><USelect v-model="table.source_table" :items="Object.keys(sources)" :disabled="disabled" class="w-full" /></UFormField></div>
@@ -66,6 +87,7 @@ function addDeclaration(declaration: NonNullable<SilverState['bronze_declaration
           </div></template>
           <template #columns><div class="space-y-5 pt-4">
             <div v-for="(column,index) in table.columns" :key="index" class="space-y-4 rounded-lg border border-default p-4">
+              <p v-if="columnDiagnostic(column.source_name)" class="text-xs leading-5 text-muted">Diagnostic Bronze : {{ columnDiagnostic(column.source_name)!.rows }} lignes · {{ columnDiagnostic(column.source_name)!.output_nulls }} NULL typés · {{ columnDiagnostic(column.source_name)!.distinct }} valeurs distinctes typées · {{ columnDiagnostic(column.source_name)!.conversion_errors }} incompatibilités de conversion.</p>
               <div class="grid gap-3 md:grid-cols-2"><UFormField label="Colonne source" required><USelect v-model="column.source_name" :items="sourceColumns" :disabled="disabled" class="w-full" /></UFormField><UFormField label="Nom cible" required><UInput v-model="column.target_name" :disabled="disabled" class="w-full" /></UFormField></div>
               <div class="grid items-start gap-3 lg:grid-cols-[1fr_2fr_1fr]"><UFormField label="Type de donnée" required><USelect v-model="column.type" :items="columnTypes" :disabled="disabled" class="w-full" /></UFormField><PostgresSilverTypeField v-model="column.silver_type" :items="postgresTypes" :disabled="disabled" /><UFormField label="Valeur nulle autorisée" required><USelect :model-value="column.nullable ?? undefined" :items="[{label:'Oui',value:true},{label:'Non',value:false}]" :disabled="disabled" placeholder="À préciser" class="w-full" @update:model-value="column.nullable = Boolean($event)" /></UFormField></div>
               <div class="grid gap-3 md:grid-cols-2"><UFormField label="Unité"><UInput v-model="column.unit" :disabled="disabled" class="w-full" /></UFormField><UFormField label="Description"><UInput v-model="column.description" :disabled="disabled" class="w-full" /></UFormField></div>

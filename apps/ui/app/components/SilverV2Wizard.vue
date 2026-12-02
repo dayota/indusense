@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import type { SilverState, SilverConfig, SilverIssue, SilverAnalysis, SilverAnalysisOptions } from '~/types/silver'
+import type { SilverState, SilverConfig, SilverIssue, SilverAnalysis, SilverAnalysisOptions,SilverContractEditor } from '~/types/silver'
 import type { TableColumn } from '@nuxt/ui'
+import { contractVersionChoices } from '~/utils/contract-versions'
 const props = defineProps<{ versionId: string }>()
 const emit = defineEmits<{ updated: []; working: [boolean] }>()
 const baseURL = useApiBase()
 const prefix = computed(() => `/model-versions/${props.versionId}/silver/v2`)
 const state = ref<SilverState | null>(null)
 const config = ref<SilverConfig | null>(null)
+const contractEditor=ref<SilverContractEditor|null>(null)
+const contractEditing=ref(false),modifyOpen=ref(false)
+const contractTab=ref('contract')
+const validationReport=ref<{valid:boolean;key:string;checked_at:string;message:string}|null>(null)
 const metadata = ref<{ column_types: string[]; postgres_types: string[] } | null>(null)
 const contractForm = ref<{ valid: boolean } | null>(null)
 const analysisForm = ref<{ valid: boolean } | null>(null)
@@ -27,7 +32,11 @@ const discussion=ref<{ready:boolean;report:{id:string;questions:import('~/types/
 async function loadDiscussion(){discussion.value=await $fetch(`${prefix.value}/questions`,{baseURL})}
 async function analyzeSilver(){await perform(async()=>{analysisPhase.value='Analyse du dataset Silver…';try{await $fetch(`${prefix.value}/analysis/retained`,{baseURL,method:'POST',body:analysisOptions.value});await refresh();await loadDiscussion()}finally{analysisPhase.value=''}})}
 const currentAnalysisOptions = computed({get:()=>analysisScope.value==='bronze' ? explorationOptions.value : analysisOptions.value,set:(value:SilverAnalysisOptions)=>{if(analysisScope.value==='bronze') explorationOptions.value=value;else analysisOptions.value=value}})
-const analysisTables = computed(() => (analysisScope.value==='bronze' ? state.value?.proposal : state.value?.config)?.tables ?? [])
+const analysisTables = computed(() => {
+  if(analysisScope.value!=='bronze')return state.value?.config?.tables ?? []
+  const hidden=new Set((state.value?.config?.tables ?? []).flatMap(table=>table.columns.filter(column=>column.privacy.action==='drop').map(column=>column.source_name.includes('.') ? column.source_name : table.source_table+'.'+column.source_name)))
+  return (state.value?.proposal.tables ?? []).map(table=>({...table,columns:table.columns.filter(column=>!hidden.has(table.source_table+'.'+column.source_name))}))
+})
 const displayedAnalysis = computed(() => analysisScope.value==='bronze' ? explorationReport.value : state.value?.analysis)
 const issues = ref<SilverIssue[]>([])
 const issueTotal = ref(0), issuePage = ref(1), issueState = ref('pending')
@@ -43,6 +52,29 @@ const dirty = computed(() => JSON.stringify(config.value) !== JSON.stringify(sta
 const analysisDirty = computed(() => JSON.stringify(analysisOptions.value)!==JSON.stringify(state.value?.analysis?.options ?? {methods:[],correlations:[]}))
 const afterAnalysis = computed(() => state.value?.post_analysis ?? state.value?.runs[0]?.report?.analysis_after as SilverAnalysis | undefined)
 const editingDisabled = computed(() => busy.value || !!state.value?.readonly || state.value?.state !== 'draft')
+const contractWritable=computed(()=>!editingDisabled.value && !!contractEditor.value && (!contractEditor.value.existing || contractEditing.value))
+const canModify=computed(()=>!editingDisabled.value && !!contractEditor.value?.existing && !contractEditing.value)
+const canSave=computed(()=>contractWritable.value && !!contractForm.value?.valid)
+const versionChoices=computed(()=>contractVersionChoices(contractEditor.value?.config.version ?? ''))
+const contractKey=computed(()=>JSON.stringify(config.value))
+const validationStale=computed(()=>!!validationReport.value && validationReport.value.key!==contractKey.value)
+const canCheck=computed(()=>!!config.value && !busy.value && (!validationReport.value?.valid || validationStale.value))
+const contractPath=computed(()=>!contractEditing.value && contractEditor.value?.existing ? contractEditor.value.path : contractEditor.value?.path.replace(/silver(?:-[0-9]+\.[0-9]+\.[0-9]+)?\.yml$/,`silver-${config.value?.version}.yml`))
+function startEditing(version:string){
+  if(!canModify.value || !config.value || !versionChoices.value.some(choice=>choice.version===version))return
+  config.value.version=version;contractEditing.value=true;modifyOpen.value=false;contractTab.value='contract';validationReport.value=null
+}
+function cancelEditing(){return perform(async()=>{await refresh(true);notice.value='Modifications annulées. Le contrat enregistré est conservé.'})}
+function checkContract(){
+  if(!canCheck.value)return
+  return perform(async()=>{
+    const key=contractKey.value
+    try{
+      await $fetch(`${prefix.value}/contracts/validate`,{baseURL,method:'POST',body:{config:config.value,revision:state.value?.revision ?? 0}})
+      validationReport.value={valid:true,key,checked_at:new Date().toISOString(),message:'Schéma, sources, types, dépendances, relations et justifications du contrat Silver validés. La simulation des données reste nécessaire.'}
+    }catch(error){validationReport.value={valid:false,key,checked_at:new Date().toISOString(),message:message(error)}}
+  })
+}
 const migrationReady = computed(() => !!state.value?.config && !!state.value.analysis && !dirty.value && !analysisDirty.value)
 const maximum = computed(() => state.value?.state === 'complete' ? 6 : state.value?.state === 'prepared' ? (Object.values(state.value.metrics).some(metric => metric.pending) ? 4 : 6) : state.value?.config && state.value.analysis ? 3 : 2)
 const steps = computed(() => [{label:'1. Contrat et modèle relationnel',value:'1'},{label:'2. Analyse approfondie',value:'2'},{label:'3. Migration et préparation',value:'3'},{label:'4. Résolution des anomalies',value:'4'},{label:'5. Analyse du Silver',value:'5'},{label:'6. Rapports finaux',value:'6'}].map(item => ({...item,disabled:busy.value || Number(item.value)>maximum.value || (Number(item.value)>=3 && state.value?.state==='draft' && !migrationReady.value)})))
@@ -60,7 +92,10 @@ async function perform(action:()=>Promise<void>) {
 async function refresh(reloadConfig=false) {
   state.value=await $fetch<SilverState>(prefix.value,{baseURL})
   explorationReport.value=state.value.exploration ?? null
-  if(reloadConfig || !config.value) config.value=structuredClone(toRaw(state.value.config ?? state.value.proposal))
+  if(reloadConfig || !config.value){
+    contractEditor.value=await $fetch<SilverContractEditor>(`${prefix.value}/contracts/editor`,{baseURL})
+    config.value=structuredClone(toRaw(contractEditor.value.config));contractEditing.value=false;validationReport.value=null
+  }
 }
 function go(value:string) { void perform(async()=>{
   if(Number(value)>maximum.value) return
@@ -70,15 +105,19 @@ function go(value:string) { void perform(async()=>{
   if(value==='4') await loadIssues()
   if(value==='6') {await loadTables();await loadDiscussion()}
 }) }
-function save() { return perform(async()=>{
+async function persistContract(){
   await $fetch(`${prefix.value}/contracts`,{baseURL,method:'POST',body:{config:config.value,revision:state.value?.revision ?? 0}})
-  await refresh(true); notice.value='Contrat Silver sauvegardé.'; analysisScope.value='silver'; step.value='2'
-}) }
+  await refresh(true);analysisScope.value='silver';contractTab.value='contract';notice.value='Contrat Silver sauvegardé. Il est maintenant affiché en consultation.'
+}
+function save() {if(!canSave.value)return;return perform(persistContract)}
 async function importContract(event: Event) {
   const input=event.target as HTMLInputElement;const file=input.files?.[0];if(!file)return
   await perform(async()=>{
     if(file.size>4*1024*1024)throw new Error('Le contrat doit faire moins de 4 Mio.')
-    config.value=await $fetch<SilverConfig>(`${prefix.value}/contracts/parse`,{baseURL,method:'POST',body:{text:await file.text()}})
+    if(!contractEditor.value || state.value?.readonly || state.value?.state!=='draft' || (contractEditor.value.existing && !contractEditing.value))throw new Error('Cliquez sur Modifier le contrat avant d’importer une modification.')
+    const imported=await $fetch<SilverConfig>(`${prefix.value}/contracts/parse`,{baseURL,method:'POST',body:{text:await file.text()}})
+    if(contractEditing.value && config.value)imported.version=config.value.version
+    config.value=imported;validationReport.value=null
     notice.value='Contrat importé dans le formulaire. Vérifie et sauvegarde avant de poursuivre.'
   });input.value=''
 }
@@ -128,6 +167,10 @@ function retry() { return perform(async()=>{
   try { phase.value='Reprise du traitement…'; await follow() } finally { phase.value='' }
 }) }
 function next() { return perform(async()=>{
+  if(step.value==='1' && !state.value?.readonly && state.value?.state==='draft' && (!contractEditor.value?.saved || contractEditing.value || dirty.value)){
+    if(!contractForm.value?.valid)throw new Error('Complétez le contrat avant de le sauvegarder. L’onglet 2 reste accessible pour explorer Bronze.')
+    await persistContract()
+  }
   if(step.value==='2') { if(!migrationReady.value) return; await $fetch(`${prefix.value}/migrations/generate`,{baseURL,method:'POST'}); await refresh(); approved.value=false }
   step.value=String(Number(step.value)+1)
   if(step.value==='4') await loadIssues()
@@ -169,11 +212,34 @@ onMounted(()=>{ void perform(async()=>{
   <div class="flex min-h-0 flex-1 flex-col gap-4">
     <UAlert v-if="failure" color="error" title="Préparation Silver" :description="failure" class="max-h-48 shrink-0 overflow-y-auto whitespace-pre-wrap" role="alert" />
     <UAlert v-if="notice" color="info" :description="notice" class="shrink-0" />
+    <UAlert v-if="state?.privacy_notice" color="info" title="Confidentialité des sorties Silver" :description="state.privacy_notice" class="shrink-0" />
     <UTabs :model-value="step" :items="steps" :content="false" variant="link" class="shrink-0" aria-label="Étapes Silver" @update:model-value="go(String($event))" />
     <div class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-1 pt-2 pb-1" role="tabpanel" aria-label="Contenu de l’étape Silver">
       <template v-if="step==='1' && config && metadata && state">
-        <div class="flex flex-wrap gap-3"><input ref="contractUpload" type="file" accept=".yml,.yaml" class="hidden" @change="importContract"><UButton v-if="!editingDisabled" label="Importer un contrat YAML" color="neutral" @click="contractUpload?.click()" /><UButton v-if="state.config" :to="baseURL+prefix+'/contracts/download'" external label="Télécharger le contrat YAML" color="neutral" /></div>
-        <SilverContractForm ref="contractForm" v-model="config" :sources="state.sources" :declarations="state.bronze_declarations" :column-types="metadata.column_types" :postgres-types="metadata.postgres_types" :disabled="editingDisabled" />
+        <div class="space-y-3">
+          <p class="break-all text-xs text-muted">{{ contractPath }}</p>
+          <UBadge v-if="contractEditor?.existing" :color="contractEditing ? 'warning':'success'">{{ contractEditing ? 'Contrat en cours de modification':'Contrat existant · consultation' }}</UBadge>
+          <UAlert v-else color="info" title="Nouveau contrat Silver" description="Complétez le contrat relationnel global, édité par table. Sa sauvegarde reste explicite." />
+          <p v-if="contractEditor?.existing && !contractEditor.saved" class="text-sm text-muted">La dernière version du contrat du modèle est chargée automatiquement. Suivant l’associe à cette version du modèle ; Modifier crée une nouvelle version du contrat.</p>
+          <UTabs v-model="contractTab" :items="[{label:'Contrat',value:'contract',slot:'contract'},{label:'Validation',value:'validation',slot:'validation'}]" :unmount-on-hide="false" variant="link" aria-label="Contrat et validation Silver">
+            <template #contract>
+              <div class="space-y-4">
+                <div class="flex flex-wrap gap-3"><input ref="contractUpload" type="file" accept=".yml,.yaml" class="hidden" @change="importContract"><UButton v-if="!state.readonly && state.state==='draft'" label="Importer un contrat YAML" color="neutral" :disabled="!contractWritable" @click="contractUpload?.click()" /><UButton v-if="contractEditor?.existing" :to="baseURL+prefix+'/contracts/download'" external label="Télécharger le contrat YAML" color="neutral" /></div>
+                <SilverContractForm ref="contractForm" v-model="config" :sources="state.sources" :declarations="state.bronze_declarations" :bronze-prefill="state.bronze_prefill" :proposals="state.proposal.tables" :column-types="metadata.column_types" :postgres-types="metadata.postgres_types" :disabled="!contractWritable" version-locked />
+              </div>
+            </template>
+            <template #validation>
+              <section class="space-y-4 pt-4" aria-label="Validation du contrat Silver">
+                <p class="text-sm text-muted">Validation de la structure et des choix relationnels du contrat. La simulation de l’étape 2 vérifie ensuite son application aux données.</p>
+                <UButton :label="validationReport ? 'Relancer la validation':'Lancer la validation'" icon="i-lucide-list-checks" :disabled="!canCheck" :loading="busy" @click="checkContract" />
+                <UAlert v-if="validationStale" color="warning" title="Validation obsolète" description="Le contrat a changé depuis ce contrôle. Relancez sa validation." />
+                <UAlert v-if="validationReport" :color="validationReport.valid ? 'success':'error'" :icon="validationReport.valid ? 'i-lucide-circle-check':'i-lucide-circle-x'" :title="validationReport.valid ? 'Validation réussie':'Contrat à corriger'" :description="validationReport.message" class="whitespace-pre-wrap" />
+                <p v-if="validationReport" class="text-xs text-muted">Dernier contrôle : {{ new Date(validationReport.checked_at).toLocaleString('fr-FR') }}</p>
+                <p v-if="validationReport?.valid && !validationStale" class="text-xs text-muted">Validation déjà réussie : modifiez le contrat pour autoriser une nouvelle validation.</p>
+              </section>
+            </template>
+          </UTabs>
+        </div>
       </template>
       <template v-if="step==='2' && state">
         <BronzeLoadingRobot v-if="analysisPhase" :phase="analysisPhase" :version-id="versionId" stage="silver" operation="analysis" />
@@ -213,17 +279,24 @@ onMounted(()=>{ void perform(async()=>{
     </div>
     <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-default bg-default pt-4" aria-label="Actions Silver">
       <UButton v-if="step!=='1'" label="Retour" color="neutral" :disabled="busy" @click="step=String(Number(step)-1)" /><span v-else />
+      <div v-if="step==='1' && !state?.readonly && state?.state==='draft'" class="flex flex-1 flex-wrap justify-center gap-3">
+        <UButton label="Modifier le contrat" icon="i-lucide-pencil" color="neutral" :disabled="!canModify" @click="modifyOpen=true" />
+        <UButton label="Sauvegarder le contrat Silver" :disabled="!canSave" :loading="busy" @click="save" />
+        <UButton v-if="contractEditing" label="Annuler la modification" color="neutral" variant="ghost" :disabled="busy" @click="cancelEditing" />
+      </div>
       <div class="flex flex-wrap gap-3">
-        <UButton v-if="step==='1' && !state?.readonly && state?.state==='draft'" label="Sauvegarder le contrat Silver" :disabled="busy || !contractForm?.valid" :loading="busy" @click="save" />
         <UButton v-if="step==='3' && !state?.readonly && state?.state==='draft'" label="Approuver et préparer Silver" :disabled="busy || !approved || !state?.migration || !migrationReady" @click="launch" />
         <UButton v-if="step==='6' && !state?.readonly" label="Valider le dataset Silver" :disabled="busy || !state?.can_validate" @click="validate" />
         <UButton v-if="step==='1' || (step==='2' && migrationReady) || (step==='4' && !pending) || step==='5'" label="Suivant" :disabled="busy" @click="next" />
       </div>
     </div>
+    <UModal v-model:open="modifyOpen" title="Modifier le contrat" description="Choisissez la nouvelle version pour activer l’édition du contrat Silver global." :ui="{content:'sm:max-w-sm'}">
+      <template #body><div class="space-y-4"><p class="text-sm text-muted">Version actuelle : {{ contractEditor?.config.version }}</p><div class="flex flex-col gap-2"><UButton v-for="choice in versionChoices" :key="choice.label" :label="`${choice.label} (${choice.version})`" color="neutral" variant="outline" class="justify-center" @click="startEditing(choice.version)" /></div><div class="flex justify-end"><UButton label="Annuler" color="neutral" variant="ghost" @click="modifyOpen=false" /></div></div></template>
+    </UModal>
     <UModal v-model:open="resolveOpen" title="Résoudre l’anomalie Silver" description="Les nouvelles valeurs sont interprétées selon le contrat. Les sources Bronze restent inchangées.">
       <template #body>
         <div class="space-y-4">
-          <UFormField v-for="column in issueSpec?.columns ?? []" :key="column.source_name" :label="`${column.source_name} → ${column.target_name}`">
+          <UFormField v-for="column in issueSpec?.columns.filter(column=>column.privacy.action!=='drop') ?? []" :key="column.source_name" :label="`${column.source_name} → ${column.target_name}`">
             <div class="space-y-2"><UInput :model-value="corrections[column.source_name] ?? undefined" :disabled="busy || corrections[column.source_name]===null" placeholder="Laisser non renseigné pour conserver la source" class="w-full" @update:model-value="corrections[column.source_name]=String($event)" /><UCheckbox :model-value="corrections[column.source_name]===null" label="Définir explicitement NULL" :disabled="busy" @update:model-value="$event ? corrections[column.source_name]=null : delete corrections[column.source_name]" /></div>
           </UFormField>
           <UFormField label="Justification obligatoire" required><UTextarea v-model="reason" :disabled="busy" class="w-full" /></UFormField><UAlert v-if="failure" color="error" :description="failure" />

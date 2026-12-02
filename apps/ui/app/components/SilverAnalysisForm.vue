@@ -24,7 +24,7 @@ const tooltipUi = {
   content:'h-auto max-w-xs',
   text:'whitespace-normal break-words overflow-visible text-clip',
 }
-function columns(name:string) { const table=props.tables.find(table=>table.name===name);return table ? [...table.columns,...table.derived_columns].map(column=>column.target_name) : [] }
+function columns(name:string) { const table=props.tables.find(table=>table.name===name);return table ? [...table.columns,...table.derived_columns].filter(column=>column.privacy.action!=='drop').map(column=>column.target_name) : [] }
 function addMethod() { options.value.methods.push({table:'',column:'',method:'',parameters:{},group_by:[]}) }
 function addCorrelation() { options.value.correlations.push({table:'',columns:[],group_by:[]}) }
 const initialParameters:Record<string,()=>Record<string,unknown>> = {

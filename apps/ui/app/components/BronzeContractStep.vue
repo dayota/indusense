@@ -2,6 +2,7 @@
 import type { PreparationFile } from '~/types/bronze'
 import type { ContractEditor, ContractEditorFile, ContractEditorResponse } from '~/types/contract'
 import type { BronzeValidationReport } from '~/types/bronze-validation'
+import { contractVersionChoices } from '~/utils/contract-versions'
 const props = defineProps<{ versionId: string; files: PreparationFile[]; readonly: boolean }>()
 const emit = defineEmits<{ saved: []; dirty: [value: boolean]; working: [value: boolean] }>()
 const baseURL = useApiBase()
@@ -28,16 +29,7 @@ const busy = ref(false)
 const failure = ref('')
 const modifyOpen = ref(false)
 const modifyTarget = ref<{ editor: ContractEditor; filename: string; version: string } | null>(null)
-const versionChoices = computed(() => {
-  const match = modifyTarget.value?.version.match(/^([0-9]+)\.([0-9]+)\.([0-9]+)$/)
-  if (!match) return []
-  const major = BigInt(match[1]!), minor = BigInt(match[2]!), patch = BigInt(match[3]!)
-  return [
-    { label: 'Correctif', version: `${major}.${minor}.${patch + 1n}` },
-    { label: 'Mineur', version: `${major}.${minor + 1n}.0` },
-    { label: 'Majeur', version: `${major + 1n}.0.0` },
-  ]
-})
+const versionChoices = computed(() => contractVersionChoices(modifyTarget.value?.version ?? ''))
 const settings = ref<Record<string, { encoding: string; delimiter: string; row_delimiter: string }>>({})
 for (const file of props.files) settings.value[file.id] = { encoding: file.sql_contracts?.[0]?.encoding ?? 'utf-8', delimiter: ',', row_delimiter: '\n' }
 async function perform(action: () => Promise<void>) {

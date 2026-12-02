@@ -9,9 +9,13 @@
     "kind": {
       "const": "SILVER"
     },
+    "description": {
+      "type": "string"
+    },
     "justification": {
       "type": "string",
-      "minLength": 1
+      "deprecated": true,
+      "description": "Ancien champ global, conservé pour la lecture des contrats existants. Utiliser description pour les nouveaux contrats."
     },
     "tables": {
       "type": "array",
@@ -241,7 +245,8 @@
                       "enum": [
                         "none",
                         "redact",
-                        "hmac"
+                        "hmac",
+                        "drop"
                       ]
                     },
                     "justification": {
@@ -349,7 +354,8 @@
                       "enum": [
                         "none",
                         "redact",
-                        "hmac"
+                        "hmac",
+                        "drop"
                       ]
                     },
                     "justification": {
@@ -544,7 +550,6 @@
   "required": [
     "version",
     "kind",
-    "justification",
     "tables",
     "excluded_columns"
   ],

@@ -254,3 +254,73 @@ Les états appris contiennent la déclaration et les statistiques ou catégories
 Ils doivent être conservés avec les artefacts d'entraînement et réutilisés tels quels pour les
 données de validation, de test et de production. Les catégories et statistiques peuvent elles-mêmes
 être sensibles : le registre ne les publie pas dans `GET /api/operations`.
+
+## Description du contrat relationnel Silver
+
+Le champ global `description` est facultatif et peut être vide. Il remplace l’objectif et la justification globale dans le formulaire Silver. Les anciens contrats contenant `justification` au niveau racine restent lisibles et réutilisables sans réécriture automatique ; ce texte apparaît comme description et passe dans `description` lorsqu’il est modifié dans le formulaire. Les justifications des décisions par table, colonne, conversion, règle et confidentialité restent obligatoires.
+
+## Confidentialité des sorties relationnelles Silver
+
+Les colonnes sources et dérivées du contrat `silver.v1.schema.json` acceptent
+quatre actions `privacy.action`, toujours accompagnées d’une justification :
+
+| Action | Résultat dans Silver |
+| --- | --- |
+| `none` | Conserve la valeur, avec les transformations déclarées. |
+| `redact` | Masque la valeur par `NULL` ; la colonne reste présente et doit être nullable. |
+| `hmac` | Pseudonymise par HMAC-SHA256 avec un secret serveur ; conserve une liaison stable. |
+| `drop` | Retire entièrement la colonne de la projection et des tables Silver. |
+
+Exemple pour une colonne source déjà déclarée dans le contrat :
+
+```yaml
+conversion:
+  method: identity
+  parameters: {}
+  justification: Colonne retirée avant toute conversion
+privacy:
+  action: drop
+  justification: Identité sans utilité pour le dataset Silver
+```
+
+La déclaration reste dans le contrat complet pour documenter la décision. Le
+dictionnaire publié, les diagnostics Silver, la migration SQL, les aperçus et les
+exports de tables excluent la colonne. Le moteur ne convertit pas une source
+`drop` et ne calcule pas une dérivation `drop`. Les registres conservent le nom et
+la justification de suppression, sans ancienne ou nouvelle valeur. Les candidats
+de quarantaine, leurs corrections et les erreurs ne recopient pas ces valeurs.
+Une correction tentant de renseigner la source supprimée est refusée.
+
+Avant sauvegarde, résoudre les dépendances : clés primaires et étrangères,
+jointures (y compris les dates de validité), comparaisons de déduplication,
+conversions autres que l’identité neutre, règles et groupes statistiques,
+entrées de dérivations et contexte de propagation. Une projection conservée du
+même champ Bronze, même sous un autre nom ou dans une autre table, est également
+refusée. Les dépendances ne sont jamais retirées automatiquement. En particulier,
+enlever explicitement la source supprimée de `deduplication.compare_columns` ;
+elle ne participe plus à l’identification des copies.
+
+Les analyses Bronze effectuées avant ce choix ne sont pas incorporées au workspace
+Silver du contrat `drop`. Une nouvelle exploration lancée depuis Silver filtre
+les sources supprimées ; les rapports Bronze complets restent dans le palier
+Bronze. Les références de provenance (base, schéma, table, lot, numéro de ligne,
+empreinte source) restent présentes pour permettre une consultation autorisée de
+Bronze. Elles ne constituent pas une copie de la valeur supprimée.
+
+L’application concerne **les nouvelles exécutions** après sauvegarde, simulation
+et approbation de la migration. Les empreintes de contrat et de code incluent la
+politique et sa projection ; le sceau final porte sur les colonnes effectivement
+publiées. Un draft analysé avec l’ancien code exige une nouvelle simulation et
+une nouvelle revue. Un Silver déjà créé reste figé : pour appliquer `drop`, créer
+une nouvelle version de modèle, sans migration `DROP COLUMN` ni réécriture des
+anciennes versions. Les fichiers d’anciennes tentatives sont conservés ; leurs
+rapports ne sont pas repris dans les ressources ni dans l’export du contrat
+`drop` courant lorsqu’ils appartiennent à un autre contrat.
+
+La suppression, le masquage et la pseudonymisation sont distincts et ne
+garantissent pas l’anonymisation complète du dataset : les autres colonnes et les
+références peuvent encore permettre une identification. Les originaux Bronze,
+les anciennes versions, les sauvegardes et les exports globaux de modèle qui les
+incluent conservent leurs données. Les textes libres saisis par l’utilisateur
+(justifications, descriptions, décisions, réponses métier) ne sont pas expurgés
+automatiquement : ne pas y recopier les valeurs à supprimer.

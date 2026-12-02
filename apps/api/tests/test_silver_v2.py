@@ -56,6 +56,26 @@ class SilverV2Tests(PostgresWorkflowCase):
         self.assertEqual(sorted(path.name for path in (directory.parent/'_contracts/silver').glob('*.yml')),['silver-1.0.1.yml'])
         self.assertEqual(len(list((directory/'silver/contracts').glob('*.yml'))),2)
 
+    def test_bronze_prefill_is_evidence_based_without_overwriting_saved_contracts(self):
+        self.bronze();state=self.client.get(self.silver).json()
+        self.assertTrue(state['bronze_prefill']['ready'])
+        table=state['proposal']['tables'][0];by_name={column['target_name']:column for column in table['columns']}
+        self.assertEqual(by_name['id']['conversion']['method'],'identity')
+        self.assertEqual(by_name['value']['conversion']['method'],'')  # incompatibilité réellement présente
+        self.assertEqual(table['deduplication']['compare_columns'],['id','value'])
+        self.assertEqual(table['primary_key'],[]);self.assertEqual(table['deduplication']['method'],'')
+        self.assertTrue(all(column['privacy']['action']=='' for column in table['columns']))
+        self.assertIsNone(by_name['id']['nullable'])  # absence de NULL ne définit pas NOT NULL
+        self.assertEqual(state['bronze_prefill']['tables']['mesures']['columns']['value']['conversion_errors'],1)
+        saved=self.contract();saved['tables'][0]['columns'][0]['description']='Description saisie manuellement'
+        self.assertEqual(self.client.post(self.silver+'/contracts',json={'config':saved,'revision':0}).status_code,200)
+        self.assertEqual(self.client.get(self.silver).json()['config'],saved)
+        with self.engine.begin() as connection:connection.execute(db.bronze_assessments.update().where(db.bronze_assessments.c.model_version_id==UUID(self.version)).values(analysis_signature='obsolete'))
+        stale=self.client.get(self.silver).json()
+        self.assertFalse(stale['bronze_prefill']['ready']);self.assertEqual(stale['bronze_prefill']['tables'],{})
+        self.assertEqual(stale['config'],saved)
+        self.assertEqual(stale['proposal']['tables'][0]['columns'][0]['conversion']['method'],'')
+
     def test_final_seal_and_nonblocking_questions_survive_reconnection(self):
         from indusense_api.services import silver_v2
         self.bronze();state,_=self.prepare(self.contract())

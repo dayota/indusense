@@ -17,6 +17,7 @@ from indusense_ingestion.bronze_contracts import parse_contracts
 from indusense_ingestion.silver_contracts import validate,digest
 from indusense_ingestion.silver_engine import transform,safe,token,prepare_record,derived_values,qualify,joined
 from indusense_ingestion.silver_analysis import analyze
+from indusense_ingestion.silver_privacy import dropped,published,dropped_sources,decisions
 from .. import catalog as db
 from . import bronze_storage,model_database,silver_storage as store
 from .workflow import locked_version,record
@@ -25,7 +26,7 @@ from .workflow import locked_version,record
 def code_fingerprint(root):
     from importlib.util import find_spec
     modules=('indusense_ingestion.silver_contracts','indusense_ingestion.silver_engine','indusense_ingestion.silver_analysis',
-             'indusense_ingestion.operation_methods','indusense_ingestion.bronze_engine',
+             'indusense_ingestion.operation_methods','indusense_ingestion.bronze_engine','indusense_ingestion.silver_privacy',
              'indusense_api.services.silver_v2','indusense_api.services.silver_storage','indusense_api.services.silver_execution')
     files={name:hashlib.sha256(Path(find_spec(name).origin).read_bytes()).hexdigest() for name in modules}
     files['schema']=hashlib.sha256((Path(root)/'config/schema/silver.v1.schema.json').read_bytes()).hexdigest()
@@ -94,7 +95,7 @@ def proposal(catalog):
                 'silver_type':column['silver_type'],'nullable':column.get('nullable'), 'null_values':[],
                 'unit':column.get('unit',''),'description':column.get('description',''),'justification':'',
                 'conversion':{'method':'','parameters':{},'justification':''},'privacy':{'action':'','justification':''}} for column in columns]})
-    return {'version':'1.0.0','kind':'SILVER','justification':'','tables':tables,'excluded_columns':[]}
+    return {'version':'1.0.0','kind':'SILVER','description':'','tables':tables,'excluded_columns':[]}
 
 
 def secret_values(config):
@@ -122,13 +123,30 @@ def workspace(engine,version_id):
         # a GET spanning that commit cannot show REVIEW with an earlier draft snapshot.
         current=connection.execute(sa.select(db.silver_preparations).where(db.silver_preparations.c.model_version_id==version_id)).mappings().first()
         if current:prep=dict(current)
+    has_drops=bool(prep and prep['config'] and decisions(prep['config']))
+    if has_drops:
+        # Une ancienne tentative peut appartenir à un contrat antérieur sans drop.
+        for run in runs:
+            if (run['report'] or {}).get('config_hash')!=prep['config_hash']:
+                run['report']=None
+                if run.get('error'):run['error']='Ancienne tentative : diagnostic non repris dans les sorties du contrat courant.'
     result={**(prep or {'revision':0,'config':None,'state':'draft','analysis':None,'migration':None,'approved_hash':None}),
         'version_id':str(version_id),'schema_name':f"{version['number']}-silver",'database_name':bronze['database_name'],
         'readonly':version['status']!='ingestion-silver' or version['read_only'],'status':version['status'],
         'sources':catalog,'proposal':proposal(catalog),'manifest':manifest,'runs':runs,'metrics':{},'can_validate':False}
     result['bronze_declarations']={config['target']['table']:config.get('derived_columns',[]) for config in configs}
     with engine.connect() as connection:
-        result['bronze_report']=connection.scalar(sa.select(db.bronze_assessments.c.analysis).where(db.bronze_assessments.c.model_version_id==version_id))
+        assessment=connection.execute(sa.select(db.bronze_assessments).where(db.bronze_assessments.c.model_version_id==version_id)).mappings().first()
+        result['bronze_report']=assessment['analysis'] if assessment else None
+        from .bronze_assessment import assessment_ready
+        from .preparation import files_for
+        ready=assessment_ready(assessment,files_for(connection,version_id,include_content=False),bronze)
+    from .silver_prefill import enrich
+    result['proposal'],result['bronze_prefill']=enrich(result['proposal'],configs,result['bronze_report'] or {},ready=ready,privacy_config=(prep or {}).get('config'))
+    if has_drops:
+        result['bronze_report']=None
+        if (result.get('exploration') or {}).get('privacy_config_hash')!=prep['config_hash']:result['exploration']=None
+        result['privacy_notice']='Les rapports Bronze restent consultables dans le palier Bronze. Ils ne sont pas incorporés aux sorties Silver de ce contrat.'
     if prep and prep['state']!='draft':
         target=bronze_storage.version_engine(engine,bronze['database_name'])
         try:
@@ -150,10 +168,14 @@ def save_contract(engine,version_id,config,revision,root,*,check=False):
         if prep and prep['config'] and tuple(map(int,config['version'].split('.')))<=tuple(map(int,prep['config']['version'].split('.'))):raise ValueError('Augmenter explicitement la version du contrat avant de sauvegarder une modification')
         from .source_archive import version_directory,checked_path
         directory=Path(version_directory(connection,version,root))
-        text=yaml.safe_dump(config,allow_unicode=True,sort_keys=False)
         from .local_contracts import write_yaml,version_key
         common=checked_path(root,str(directory.parent/'_contracts/silver'))
         connection.execute(sa.text('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))'),{'key':'model-contracts:'+str(directory.parent)})
+        if not prep or not prep['config']:
+            from .silver_contract_editor import latest
+            current=latest(root,str(directory))
+            if current and version_key(config['version'])<version_key(current['config']['version']):
+                raise ValueError('Seule la version la plus récente du contrat Silver peut être réutilisée ; créez une version supérieure pour la modifier')
         previous=[]
         if common.exists():
             for candidate in common.glob('silver-*.yml'):
@@ -161,17 +183,27 @@ def save_contract(engine,version_id,config,revision,root,*,check=False):
                 except ValueError:continue
                 checked_path(root,str(candidate.relative_to(root)))
                 previous.append((key,candidate))
+        legacy=common/'silver.yml'
+        if legacy.exists():
+            checked_path(root,str(legacy.relative_to(root)))
+            from .silver_contract_editor import read
+            previous.append((version_key(read(legacy,root)['version']),legacy))
         promote=not previous or version_key(config['version'])>=max(key for key,_ in previous)
+        destinations=[]
         for folder in ([directory/'silver/contracts',directory.parent/'_contracts/silver'] if promote else [directory/'silver/contracts']):
             destination=checked_path(root,str(folder))/f"silver-{config['version']}.yml"
-            destination.parent.mkdir(parents=True,exist_ok=True)
-            if destination.exists() and destination.read_text()!=text:raise ValueError('Cette version du contrat existe déjà avec un autre contenu')
-            write_yaml(destination,config)
+            destinations.append(destination)
+            if destination.exists():
+                from .silver_contract_editor import read
+                if read(destination,root,config['version'])!=config:raise ValueError('Cette version du contrat existe déjà avec un autre contenu')
+        for destination in destinations:
+            if not destination.exists():write_yaml(destination,config)
         if promote:
             for _,candidate in previous:
                 if candidate.name!=f"silver-{config['version']}.yml":candidate.unlink()
         values={'model_version_id':version_id,'revision':revision+1,'config':config,'config_hash':digest(config),'manifest':manifest,
             'analysis':None,'analysis_hash':None,'migration':None,'approved_hash':None,'state':'draft'}
+        if decisions(config):values.update(exploration=None,post_analysis=None,discussion=None,final_seal=None)
         statement=insert(db.silver_preparations).values(**values)
         connection.execute(statement.on_conflict_do_update(index_elements=['model_version_id'],set_={key:value for key,value in values.items() if key!='model_version_id'}))
         record(connection,version_id,'silver_contract_saved',{'revision':revision+1,'version':config['version'],'hash':digest(config)})
@@ -182,26 +214,32 @@ def explore_bronze(engine,version_id,options):
     """Diagnostic des valeurs déjà présentes en Bronze, sans politique Silver implicite."""
     from collections import Counter
     with engine.begin() as connection:
-        guard(connection,version_id,draft=True)
+        _,prep=guard(connection,version_id,draft=True)
+        hidden=dropped_sources(prep['config']) if prep and prep['config'] else set()
     catalog,manifest,records=sources(engine,version_id,read=True,typed=True)
     description={'tables':[]};results={}
     for name,columns in catalog.items():
+        columns=[column for column in columns if (name,column['target_name']) not in hidden]
+        kept={column['target_name'] for column in columns}
         description['tables'].append({'name':name,'columns':[
             {'target_name':column['target_name'],'type':column['type'],'privacy':{'action':'none'}}
             for column in columns],'derived_columns':[]})
-        results[name]=[{'id':str(index),'data':row['data'],'state':'retained','analysis_inputs':row['raw'],'sources':row['sources'],
-            'quality':{key:[{'was_missing':value is None}] for key,value in row['raw'].items()},
-            'errors':[{'column':key,'message':value,'code':'conversion'} for key,value in row['cast_errors'].items()]}
+        results[name]=[{'id':str(index),'data':{key:value for key,value in row['data'].items() if key in kept},'state':'retained','analysis_inputs':{key:value for key,value in row['raw'].items() if key in kept},'sources':row['sources'],
+            'quality':{key:[{'was_missing':value is None}] for key,value in row['raw'].items() if key in kept},
+            'errors':[{'column':key,'message':value,'code':'conversion'} for key,value in row['cast_errors'].items() if key in kept]}
             for index,row in enumerate(records[name])]
     report=analyze(description,results,options)
     for name,rows in records.items():
-        counts=Counter(token(row['raw']) for row in rows)
+        counts=Counter(token({key:value for key,value in row['raw'].items() if (name,key) not in hidden}) for row in rows)
         report['tables'][name]['exact_duplicate_rows']=sum(count-1 for count in counts.values())
         for column,metric in report['tables'][name]['columns'].items():
             metric['empty_strings']=sum(row['raw'][column]=='' for row in rows)
     report.update(scope='bronze',manifest=manifest,options=options)
+    if prep and prep['config']:report['privacy_config_hash']=prep['config_hash']
     with engine.begin() as connection:
-        guard(connection,version_id,draft=True)
+        _,current=guard(connection,version_id,draft=True)
+        if (current or {}).get('config_hash')!=(prep or {}).get('config_hash'):
+            raise HTTPException(409,'Le contrat ou sa confidentialité a changé pendant l’exploration ; relancez l’analyse')
         values={'model_version_id':version_id,'exploration':report}
         connection.execute(insert(db.silver_preparations).values(**values).on_conflict_do_update(index_elements=['model_version_id'],set_={'exploration':report}))
     return report
@@ -216,7 +254,7 @@ def simulate(engine,version_id,options,root):
     # Source inputs are only used for diagnostic counts, never emitted in the report.
     for spec in prep['config']['tables']:
         for row,source in zip(results[spec['name']],joined(spec,records)):
-            row['analysis_inputs']={column['target_name']:source['raw'].get(column['source_name']) for column in spec['columns']}
+            row['analysis_inputs']={column['target_name']:source['raw'].get(column['source_name']) for column in spec['columns'] if not dropped(column)}
     try:
         with target.begin() as connection:
             connection.execute(sa.text('SET TRANSACTION READ ONLY'))
@@ -225,7 +263,7 @@ def simulate(engine,version_id,options,root):
                 for row in results[spec['name']]:
                     if row['id'] in native:row['data']={key:value for key,value in native[row['id']].items() if not key.startswith('_')}
     finally:target.dispose()
-    report=analyze(prep['config'],results,options)
+    report=analyze(published(prep['config']),results,options)
     report['manifest']=manifest;report['options']=options;report['code_hash']=code_fingerprint(root);report['secret_fingerprints']=secret_fingerprints(secrets,version_id)
     with engine.begin() as connection:
         _,current=guard(connection,version_id,draft=True)
@@ -271,13 +309,14 @@ def publish_artifacts(engine,version_id,run_id,root):
                 fingerprint=hashlib.sha256()
                 for row in retained[spec['name']]:fingerprint.update(token([row['id'],row['data'],row['quality']]).encode())
                 metrics[spec['name']]['output_hash']=fingerprint.hexdigest()
-            after=analyze(prep['config'],retained,prep['analysis']['options'])
+            after=analyze(published(prep['config']),retained,prep['analysis']['options'])
     finally:target.dispose()
     report={'run_id':str(run_id),'schema':f"{version['number']}-silver",'config_hash':prep['config_hash'],
-        'manifest':prep['manifest'],'metrics':metrics,'code_hash':prep['analysis']['code_hash'],'analysis':prep['analysis'],'analysis_after':after,'transformations':prep['config']}
+        'manifest':prep['manifest'],'metrics':metrics,'code_hash':prep['analysis']['code_hash'],'analysis':prep['analysis'],'analysis_after':after,'transformations':published(prep['config']),
+        'privacy_decisions':decisions(prep['config'])}
     directory=Path(root)/bronze['archive_directory']/'silver/artifacts'/str(run_id)
     directory.mkdir(parents=True,exist_ok=True)
-    dictionary={'tables':prep['config']['tables'],'transformations':prep['config']['tables'],'config_hash':prep['config_hash']}
+    dictionary={'tables':published(prep['config'])['tables'],'transformations':published(prep['config'])['tables'],'privacy_decisions':decisions(prep['config']),'config_hash':prep['config_hash']}
     for name,value in (('report.json',report),('contract.yml',prep['config']),('manifest.json',prep['manifest']),('dictionary.json',dictionary)):
         path=directory/name;temporary=path.with_suffix(path.suffix+'.tmp')
         temporary.write_text(json.dumps(safe(value),ensure_ascii=False,indent=2,allow_nan=False) if name.endswith('.json') else yaml.safe_dump(value,allow_unicode=True,sort_keys=False),encoding='utf-8')
@@ -342,7 +381,7 @@ def resolve(engine,version_id,row_id,action,reason,values,root):
                 if action=='reintegrate':
                     _,manifest,records=sources(engine,version_id,read=True)
                     if manifest!=prep['manifest']:raise ValueError('Le Bronze source a changé')
-                    allowed=set(column['source_name'] for column in spec['columns'])|set(key for join in spec['joins'] for key in join['left_columns'])
+                    allowed=set(column['source_name'] for column in spec['columns'] if not dropped(column))|set(key for join in spec['joins'] for key in join['left_columns'])
                     if not isinstance(values,dict) or values.keys()-allowed:raise ValueError('Corriger seulement les colonnes sources déclarées')
                     origin=issue['sources'][0]
                     original_record=next(item for item in records[spec['source_table']] if item['sources'][0]==origin)
@@ -357,6 +396,7 @@ def resolve(engine,version_id,row_id,action,reason,values,root):
                     if row['errors']:return {'resolved':False,'errors':row['errors']}
                     row['id']=str(row_id)
                     for column in spec['columns']:
+                        if dropped(column):continue
                         original=original_context['raw'].get(column['source_name'])
                         was_missing=original is None or original in column['null_values']
                         markers=row['quality'].setdefault(column['target_name'],[])
@@ -439,7 +479,7 @@ def analyze_retained(engine,version_id,options,root):
             for spec in prep['config']['tables']:
                 table=store.data_table(spec,sa.MetaData(),f"{version['number']}-silver")
                 retained[spec['name']]=[{'id':str(row['_row_id']),'data':{key:value for key,value in row.items() if not key.startswith('_')},'quality':row['_quality'],'errors':[],'state':'retained'} for row in connection.execute(sa.select(table).order_by(*table.primary_key.columns)).mappings()]
-        report=analyze(prep['config'],retained,options);report.update(options=options)
+        report=analyze(published(prep['config']),retained,options);report.update(options=options)
         report['content_hash']=digest(retained)
         with engine.begin() as connection:
             _,current=guard(connection,version_id)
@@ -485,7 +525,7 @@ def export(engine,version_id,root):
             archive.writestr(prefix+'/artifacts/migrations/'+prep['migration']['hash']+'.sql',prep['migration']['sql'])
             latest=state['runs'][0]['report'] if state['runs'] else {}
             archive.writestr(artifacts+'/report.json',json.dumps(safe(latest),ensure_ascii=False,indent=2))
-            archive.writestr(artifacts+'/dictionary.json',json.dumps(prep['config']['tables'],ensure_ascii=False,indent=2))
+            archive.writestr(artifacts+'/dictionary.json',json.dumps(published(prep['config'])['tables'],ensure_ascii=False,indent=2))
             archive.writestr(artifacts+'/runs.json',json.dumps(safe([{key:str(value) if isinstance(value,UUID) else value for key,value in row.items()} for row in state['runs']]),ensure_ascii=False,indent=2))
             schema=f"{version['number']}-silver"
             for name in sa.inspect(connection).get_table_names(schema=schema):

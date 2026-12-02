@@ -13,6 +13,7 @@ from alembic.operations import Operations, ops
 
 from indusense_ingestion.silver_engine import safe
 from indusense_ingestion.silver_contracts import digest
+from indusense_ingestion.silver_privacy import output_columns
 from .. import catalog as db
 from . import model_database
 
@@ -25,7 +26,7 @@ class NativeType(sa.types.UserDefinedType):
 
 def data_table(spec, metadata, schema):
     columns=[sa.Column(item['target_name'], JSONB() if item['silver_type']=='JSONB' else sa.JSON() if item['silver_type']=='JSON' else NativeType(item['silver_type']),
-                       nullable=False if item['target_name'] in spec['primary_key'] else item['nullable']) for item in spec['columns']+spec['derived_columns']]
+                       nullable=False if item['target_name'] in spec['primary_key'] else item['nullable']) for item in output_columns(spec)]
     columns += [sa.Column('_row_id',sa.Uuid,nullable=False,unique=True),sa.Column('_run_id',sa.Uuid,nullable=False),sa.Column('_quality',JSONB,nullable=False)]
     return sa.Table(spec['name'],metadata,*columns,sa.PrimaryKeyConstraint(*spec['primary_key']),schema=schema)
 
