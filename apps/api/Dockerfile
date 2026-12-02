@@ -7,6 +7,7 @@ ENV UV_LINK_MODE=copy \
     PATH="/workspace/.venv/bin:$PATH" \
     INDUSENSE_PROJECT_ROOT=/workspace
 WORKDIR /workspace
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml uv.lock ./
 COPY packages/ingestion packages/ingestion
 COPY apps/api apps/api

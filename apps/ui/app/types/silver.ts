@@ -1,4 +1,4 @@
-export interface SilverPrivacy { action: string; justification: string; secret_ref?: string }
+export interface SilverPrivacy { action: '' | 'none' | 'redact' | 'hmac' | 'drop'; justification: string; secret_ref?: string }
 export interface SilverColumn {
   source_name: string; target_name: string; type: string; silver_type: string; nullable: boolean | null
   null_values: string[]; unit?: string; description?: string; justification: string
@@ -13,7 +13,8 @@ export interface SilverTable {
   deduplication: { method: string; compare_columns: string[]; justification: string }; joins: SilverJoin[]; columns: SilverColumn[]
   derived_columns: SilverDerived[]; rules: SilverRule[]; foreign_keys: SilverRelation[]
 }
-export interface SilverConfig { version: string; kind: string; justification: string; tables: SilverTable[]; excluded_columns: { source_table: string; column: string; justification: string }[] }
+export interface SilverConfig { version: string; kind: string; description?: string; justification?: string; tables: SilverTable[]; excluded_columns: { source_table: string; column: string; justification: string }[] }
+export interface SilverContractEditor {config:SilverConfig;existing:boolean;saved:boolean;path:string}
 export interface SilverMetric { received: number; retained: number; copies: number; pending: number; excluded: number; reintegrated: number; reconciled: boolean }
 export interface SilverAnalysisOptions {
   methods: {table:string;column:string;method:string;parameters:Record<string,unknown>;group_by:string[];justification?:string}[]
@@ -35,6 +36,8 @@ export interface SilverAnalysis {
   correlations: { table: string; group: string; cells: { left: string; right: string; pairs: number; pearson: number | null; spearman: number | null }[] }[]
 }
 export interface SilverState {
+  bronze_prefill?:{ready:boolean;analysis_id:string|null;analyzed_at:string|null;tables:Record<string,{rows:number;exact_duplicate_rows:number;declared_key:string[];columns:Record<string,{rows:number;distinct:number;raw_distinct?:number;output_nulls:number;conversion_errors:number}>}>}
+  privacy_notice?:string
   exploration?:SilverAnalysis|null;post_analysis?:SilverAnalysis|null;bronze_report?:SilverAnalysis|null;final_seal?:Record<string,unknown>|null
   bronze_declarations?: Record<string, { target_name:string; operation:string; operate_on_columns:string[]; silver_type:string; parameters?:Record<string,unknown>;description?:string }[]>
   revision: number; config: SilverConfig | null; proposal: SilverConfig; readonly: boolean; status: string

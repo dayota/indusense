@@ -86,9 +86,20 @@ def parse(version_id:UUID,data:YamlInput,request:Request):
 
 @router.get('/contracts/download')
 def download(version_id:UUID,request:Request):
-    _,_,_,prep,target=service.context(request.app.state.engine,version_id);target.dispose()
-    if not prep or not prep['config']:raise HTTPException(404,'Aucun contrat enregistré')
-    return Response(yaml.safe_dump(prep['config'],allow_unicode=True,sort_keys=False),media_type='application/yaml',headers={'Content-Disposition':f'attachment; filename="silver-{prep["config"]["version"]}.yml"'})
+    value=editor(version_id,request)
+    if not value['existing']:raise HTTPException(404,'Aucun contrat enregistré')
+    return Response(yaml.safe_dump(value['config'],allow_unicode=True,sort_keys=False),media_type='application/yaml',headers={'Content-Disposition':f'attachment; filename="silver-{value["config"]["version"]}.yml"'})
+
+
+@router.get('/contracts/editor')
+def editor(version_id:UUID,request:Request):
+    from ..services.silver_contract_editor import editor as contract_editor
+    state=service.workspace(request.app.state.engine,version_id)
+    _,bronze,_,_,target=service.context(request.app.state.engine,version_id);target.dispose()
+    try:return contract_editor(request.app.state.resource_root,bronze,state)
+    except yaml.YAMLError:raise HTTPException(422,'Le contrat Silver local contient un YAML invalide') from None
+    except (ValueError,TypeError) as error:raise HTTPException(422,str(error)) from None
+    except OSError:raise HTTPException(503,'Lecture du contrat Silver local impossible') from None
 
 
 @router.post('/contracts/validate',max_body_size=4*1024*1024)

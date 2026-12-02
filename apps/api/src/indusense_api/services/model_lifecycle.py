@@ -44,7 +44,7 @@ def locked_model(engine, model_id, guard=None):
         model = connection.execute(sa.select(db.models).where(db.models.c.id == model_id).with_for_update()).mappings().first()
         if model is None: raise HTTPException(404, 'Modèle introuvable')
         versions = list(connection.scalars(sa.select(db.model_versions.c.id).where(db.model_versions.c.model_id == model_id)))
-        for table in (db.bronze_executions, db.silver_executions):
+        for table in (db.bronze_executions, db.silver_executions,db.gold_executions):
             if connection.scalar(sa.select(table.c.id).where(table.c.model_version_id.in_(versions), table.c.status.in_(['QUEUED', 'RUNNING'])).limit(1)):
                 raise HTTPException(409, 'Un traitement est en cours ou en attente. Attends sa fin avant de réessayer.')
         # Synchronous Bronze operations also use this version guard.

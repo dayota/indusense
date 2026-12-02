@@ -31,7 +31,7 @@ const columns=computed<TableColumn<SilverMissingExample>[]>(()=>[
     <UTable v-if="patterns.length" :data="patterns" aria-label="Absences simultanées" />
     <p v-else class="text-sm text-muted">Aucune valeur manquante ou incompatibilité détectée sur les colonnes sélectionnées.</p>
     <h4 class="text-sm font-semibold">Lignes concernées — lecture seule</h4>
-    <p class="text-xs text-muted">{{ group.missing_examples?.length ?? 0 }} ligne(s) consultable(s) sur {{ group.affected_rows }}{{ group.examples_limited ? ' : limite choisie atteinte. Augmentez-la dans les paramètres pour en consulter davantage (200 maximum par groupe).' : '.' }} Les valeurs affichées respectent les conversions et l’anonymisation du jeu analysé ; aucune valeur brute protégée n’est révélée.</p>
+    <p class="text-xs text-muted">{{ group.missing_examples?.length ?? 0 }} ligne(s) consultable(s) sur {{ group.affected_rows }}{{ group.examples_limited ? ' : limite choisie atteinte. Augmentez-la dans les paramètres pour en consulter davantage (200 maximum par groupe).' : '.' }} Les valeurs affichées respectent les conversions et la politique de confidentialité du jeu analysé ; aucune valeur brute protégée n’est révélée.</p>
     <UTable v-if="examples.length" :data="examples" :columns="columns" aria-label="Lignes avec valeurs manquantes" />
     <UPagination v-if="(group.missing_examples?.length ?? 0)>10" v-model:page="page" :total="group.missing_examples?.length ?? 0" :items-per-page="10" />
   </div>

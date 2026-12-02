@@ -317,6 +317,7 @@ const actionLabel: Record<string, string> = {
   bronze_batch_finished: 'Lot d’ingestion terminé',
   bronze_contract_validated: 'Contrôle du contrat Bronze effectué',
   bronze_deep_analysis_completed:'Analyse approfondie Bronze terminée',
+  bronze_business_question_added:'Question métier ajoutée',
   bronze_contract_enriched:'Descriptions et déclarations dérivées Bronze enrichies',
   execution_log: 'Événement de traitement',
 }
@@ -523,7 +524,7 @@ onBeforeUnmount(() => emit('reportLayout', false))
           <UButton label="Valider l’étape Silver" icon="i-lucide-check" :loading="busy" :disabled="busy || silverBlocked" @click="validateStage('silver')" />
         </div>
       </template>
-      <template #gold><div class="min-h-0 flex-1 overflow-y-auto"><UEmpty icon="i-lucide-sparkles" title="Silver validé — prêt pour Gold" description="La préparation Gold sera définie dans un prochain workflow. Les données et décisions Silver restent consultables."><template #actions><UButton label="Consulter le dataset Silver" color="neutral" @click="activeStep='silver'" /></template></UEmpty></div></template>
+      <template #gold><GoldWorkspace v-if="detail" :key="versionId" :version-id="versionId" @working="busy=$event" @updated="silverUpdated" /></template>
       <template #training><div class="min-h-0 flex-1 overflow-y-auto"><UEmpty icon="i-lucide-brain-circuit" title="Entraînement du modèle" description="Le parcours d’entraînement sera défini dans un prochain workflow." /></div></template>
       <template #promotion><div class="min-h-0 flex-1 overflow-y-auto"><UEmpty icon="i-lucide-trophy" title="Promotion du modèle" description="Le parcours de promotion sera défini dans un prochain workflow." /></div></template>
       </UTabs>

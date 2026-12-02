@@ -33,8 +33,9 @@ def export(document):
         paragraph('Complétez les champs de réponse, enregistrez le PDF puis importez-le dans InduSense. Conservez les champs du formulaire : ne pas imprimer vers un nouveau PDF.'),
         paragraph('Les réponses documentent les décisions métier. Les données Bronze restent inchangées.'),Spacer(1,18)])
     for index,question in enumerate(document['questions'],1):
+        observations=f" — {question['count']} observations" if question['count'] is not None else ''
         story.append(KeepTogether([paragraph(f"{index}. {question['table']} / {question['column']}",'Heading2'),
-            paragraph(f"{question['reason']} — {question['count']} observations"),paragraph(question['question'])]))
+            paragraph(f"{question['reason']}{observations}"),paragraph(question['question'])]))
         label='Question supprimée — justification' if question.get('dismissed') else 'Réponse de l’équipe métier'
         story.extend([KeepTogether([paragraph(label,'Heading3'),AnswerField(question,A4[0]-72)]),Spacer(1,20)])
     if not document['questions']:story.append(paragraph('Aucune question proposée par cette analyse.'))

@@ -7,6 +7,7 @@ const limit=ref(20)
 watch(()=>props.history,()=>{limit.value=20})
 const labels:Record<string,string>={model_created:'Modèle créé',version_created:'Version créée',status_changed:'Changement de statut',stage_validated:'Palier validé',file_staged:'Fichier téléversé',source_archived:'Source archivée',bronze_contract_saved:'Contrat Bronze enregistré',bronze_contract_loaded:'Contrat Bronze chargé',bronze_contract_validated:'Contrat Bronze contrôlé',bronze_contract_enriched:'Contrat Bronze enrichi',bronze_identities_reviewed:'Cartes d’identité validées',bronze_migration_generated:'Migration Bronze générée',bronze_migration_approved:'Migration Bronze approuvée',bronze_batch_finished:'Lot Bronze terminé',bronze_dataset_created:'Dataset Bronze créé',bronze_deep_analysis_completed:'Analyse approfondie Bronze terminée',silver_contract_saved:'Contrat Silver enregistré',silver_prepared:'Dataset Silver préparé',silver_row_resolved:'Anomalie Silver résolue',bronze_row_resolved:'Anomalie Bronze résolue',dataset_uploaded:'Dataset téléversé',dataset_reused:'Dataset réutilisé',upload_duplicate:'Doublon de fichier détecté',upload_rejected:'Téléversement refusé'}
 labels.execution_log = 'Événement de traitement'
+labels.bronze_business_question_added = 'Question métier ajoutée'
 function description(event:DashboardHistory){
   const details=event.details
   if(event.action==='execution_log' && typeof details.message==='string')return details.message

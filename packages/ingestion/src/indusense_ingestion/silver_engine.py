@@ -13,6 +13,7 @@ import pandas as pd
 from .bronze_engine import cast, json_value
 from .operation_methods import merge, pseudonymize
 from .silver_contracts import digest
+from .silver_privacy import dropped,validate_drops
 
 
 def safe(value):
@@ -28,6 +29,7 @@ def token(value):
 
 
 def privacy(value, policy, secrets):
+    if policy['action']=='drop':raise ValueError('Une colonne drop doit être retirée par la projection Silver')
     if value is None or policy['action'] == 'none': return value
     if policy['action'] == 'redact': return None
     frame = pd.DataFrame({'source': [str(value)]})
@@ -139,6 +141,9 @@ def prepare_record(table, record, secrets, overrides=None):
     raw = {**record['raw'], **(overrides or {})}
     data, issues, changes, quality = {}, list(record['errors']), [], {}
     for column in table['columns']:
+        if dropped(column):
+            changes.append({'column':column['target_name'],'method':'privacy/drop','justification':column['privacy']['justification']})
+            continue
         name = column['target_name']; value = raw.get(column['source_name'])
         missing=value is None or value in column['null_values']
         if missing:quality[name]=[{'was_missing':True,'reason':'source_missing'}]
@@ -152,7 +157,7 @@ def prepare_record(table, record, secrets, overrides=None):
             if column['privacy']['action']=='hmac':output=typed(output,{**column,'type':'TEXT'})
             if output is None and (not column['nullable'] or name in table['primary_key']): raise ValueError('Valeur nulle interdite')
             data[name] = output
-            if column['privacy']['action']=='redact' and converted is not None:quality.setdefault(name,[]).append({'redacted':True,'reason':'explicit_anonymisation'})
+            if column['privacy']['action']=='redact' and converted is not None:quality.setdefault(name,[]).append({'redacted':True,'reason':'explicit_masking'})
             if token(value) != token(output):
                 protected = column['privacy']['action'] != 'none'
                 changes.append({'column':name,'method':column['conversion']['method']+'/'+column['privacy']['action'],
@@ -170,6 +175,9 @@ def prepare_record(table, record, secrets, overrides=None):
 
 def derived_values(table, rows, secrets):
     for spec in table['derived_columns']:
+        if dropped(spec):
+            for row in rows:row['changes'].append({'column':spec['target_name'],'method':'privacy/drop','justification':spec['privacy']['justification']})
+            continue
         options=spec['parameters']; target=spec['target_name']; entries=spec['operate_on_columns']
         if spec['operation']=='IMP' and options['method']=='forward-fill':
             grouping=defaultdict(list)
@@ -257,6 +265,7 @@ def qualify(table, rows):
 
 
 def transform(config,sources,secrets):
+    validate_drops(config)
     results={}
     for table in config['tables']:
         rows=[prepare_record(table,record,secrets) for record in joined(table,sources)]

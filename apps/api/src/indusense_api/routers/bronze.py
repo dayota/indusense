@@ -9,7 +9,7 @@ from sqlglot.errors import SqlglotError
 from yaml import YAMLError
 
 from ..schemas import PreparationContractLoad, PreparationContractSave, PreparationCreate, SilverResolutionInput, MigrationApproval, SqlInspectionInput
-from ..schemas import BusinessAnswersInput
+from ..schemas import BusinessAnswersInput, BusinessQuestionInput
 from ..services import preparation, bronze_dataset, bronze_v2, source_archive, bronze_execution
 from .. import catalog as db
 from sqlalchemy import select
@@ -312,6 +312,12 @@ def deep_report_export(version_id:UUID,request:Request,format:Literal['md','json
     if not state['ready']:raise HTTPException(409,'Une analyse approfondie à jour est requise')
     content=state['markdown'] if format=='md' else json.dumps({'report':state['report'],'contracts':state['files'],'revision':state['revision']},ensure_ascii=False,indent=2)
     return Response(content,media_type='text/markdown' if format=='md' else 'application/json',headers={'Content-Disposition':f'attachment; filename="bronze-final-{version_id}.{format}"'})
+
+
+@router.post('/questions',status_code=201)
+def create_business_question(version_id:UUID,data:BusinessQuestionInput,request:Request):
+    try:return bronze_questions.create(request.app.state.engine,version_id,data,request.app.state.resource_root)
+    except (ValueError,TypeError,KeyError) as error:raise invalid(error) from None
 
 
 @router.post('/questions/answers',max_body_size=2*1024*1024)

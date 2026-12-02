@@ -89,6 +89,21 @@ def physical_resources(root,version,preparation):
 
 def version_resources(connection,root,version,preparation):
     records=physical_resources(root,version,preparation)
+    from indusense_ingestion.silver_privacy import decisions
+    silver_prep=connection.execute(sa.select(db.silver_preparations).where(db.silver_preparations.c.model_version_id==version['id'])).mappings().first()
+    if silver_prep and silver_prep['config'] and decisions(silver_prep['config']):
+        # Conserver les anciens fichiers ; leur route de téléchargement ne doit
+        # pas les réintroduire dans les ressources du contrat drop courant.
+        obsolete={str(row['id']) for row in connection.execute(sa.select(db.silver_executions.c.id,db.silver_executions.c.body)
+            .where(db.silver_executions.c.model_version_id==version['id'])).mappings()
+            if row['body'].get('config_hash')!=silver_prep['config_hash']}
+        prefix=(preparation or {}).get('archive_directory','')+'/silver/artifacts/'
+        def visible(item):
+            path=item.get('path') or ''
+            if not path.startswith(prefix):return True
+            area=path[len(prefix):].split('/',1)[0]
+            return area not in obsolete and not (area=='final-reports' and silver_prep['state']=='draft')
+        records=[item for item in records if visible(item)]
     names={item['filename'] for item in records}
     physical_contracts=any(item['kind']=='contract' and item['stage']=='bronze' for item in records)
     files=list(connection.execute(sa.select(db.preparation_files.c.id,db.preparation_files.c.filename,

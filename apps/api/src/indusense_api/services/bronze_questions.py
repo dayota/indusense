@@ -4,6 +4,7 @@ import hashlib
 from collections import Counter
 from datetime import datetime,timezone
 from itertools import islice
+from uuid import uuid4
 
 import sqlalchemy as sa
 from fastapi import HTTPException
@@ -19,7 +20,42 @@ def annotated(report,answers):
         question['id']=hashlib.sha256(token([report['content_hash'],question]).encode()).hexdigest()
         saved=answers.get(question['id'],{})
         question.update(answer=saved.get('answer',''),answer_revision=saved.get('revision',0),answered_at=saved.get('answered_at'),dismissed=saved.get('dismissed',False))
+    # Les questions manuelles sont des annotations de la version, indépendantes
+    # des détecteurs. Leur définition est conservée avec leur réponse afin de
+    # survivre aux relances sans modifier les statistiques ou leur signature.
+    for identity,saved in answers.items():
+        definition=saved.get('question_definition')
+        if definition:
+            report['questions'].append({**copy.deepcopy(definition),'id':identity,
+                'answer':saved.get('answer',''),'answer_revision':saved.get('revision',0),
+                'answered_at':saved.get('answered_at'),'dismissed':saved.get('dismissed',False)})
     return report
+
+
+def create(engine,version_id,data,root):
+    with engine.begin() as connection:
+        locked_version(connection,version_id)
+        _,prep,files,current=assessment.context(connection,version_id)
+        if not assessment.assessment_ready(current,files,prep):raise HTTPException(409,'Une analyse approfondie à jour est requise pour ajouter une question')
+        if data.analysis_id!=current['analysis']['id']:raise HTTPException(409,'L’analyse a changé ; rechargez les questions')
+        table=current['analysis']['tables'].get(data.table)
+        if table is None:raise ValueError('Table inconnue pour cette analyse')
+        if data.column is not None and data.column not in table['columns']:raise ValueError('Colonne inconnue pour cette table')
+        column=data.column or '—'
+        questions=annotated(current['analysis'],current['question_answers'])['questions']
+        if any(item['table']==data.table and item['column']==column and item['question'].strip()==data.question for item in questions):
+            raise HTTPException(409,'Cette question existe déjà pour cette table et cette colonne')
+        if len(questions)>=5000:raise ValueError('Le questionnaire est limité à 5 000 questions')
+        identity=hashlib.sha256(('manual:'+uuid4().hex).encode()).hexdigest()
+        definition={'table':data.table,'column':column,'reason':'Question métier ajoutée manuellement',
+            'count':None,'question':data.question,'origin':'manual','created_at':datetime.now(timezone.utc).isoformat()}
+        answers=copy.deepcopy(current['question_answers'])
+        answers[identity]={'question_definition':definition,'answer':'','revision':0,'answered_at':None,'dismissed':False}
+        connection.execute(db.bronze_assessments.update().where(db.bronze_assessments.c.model_version_id==version_id).values(question_answers=answers))
+        assessment.publish(root,prep,current['analysis'],assessment.effective(files,current),current['revision'],answers=answers)
+        record(connection,version_id,'bronze_business_question_added',{'analysis_id':data.analysis_id,'question_id':identity,**definition})
+    model_database.synchronize(engine,version_id)
+    return assessment.workspace(engine,version_id,root)
 
 
 def document(engine,version_id,root):
@@ -44,7 +80,7 @@ def save(engine,version_id,data,root):
             dismissed=question['dismissed'] or entry.dismissed is True
             if dismissed and not entry.answer.strip():raise ValueError('Une justification est obligatoire pour supprimer une question')
             if question['dismissed'] and entry.answer!=question['answer']:raise HTTPException(409,'La justification d’une question supprimée est conservée en lecture seule')
-            answers[entry.id]={'answer':entry.answer,'revision':entry.revision+1,'answered_at':datetime.now(timezone.utc).isoformat(),'dismissed':dismissed}
+            answers[entry.id]={**answers.get(entry.id,{}),'answer':entry.answer,'revision':entry.revision+1,'answered_at':datetime.now(timezone.utc).isoformat(),'dismissed':dismissed}
         connection.execute(db.bronze_assessments.update().where(db.bronze_assessments.c.model_version_id==version_id).values(question_answers=answers))
         assessment.publish(root,prep,current['analysis'],assessment.effective(files,current),current['revision'],answers=answers)
         record(connection,version_id,'bronze_business_answers_saved',{'analysis_id':data.analysis_id,'answers':[{'id':entry.id,**answers[entry.id]} for entry in data.answers]})
@@ -75,7 +111,8 @@ def samples(engine,version_id,question_id,limit=20):
     _,tables,_,content_hash=assessment.snapshot(engine,version,prep,files)
     if content_hash!=report['content_hash']:raise HTTPException(409,'Le contenu Bronze a changé ; relancez l’analyse')
     rows=tables[question['table']];column=question['column'];reason=question['reason']
-    if reason=='Doublons exacts':
+    if question.get('origin')=='manual':selected=iter(rows)
+    elif reason=='Doublons exacts':
         counts=Counter(token(row['analysis_inputs']) for row in rows)
         selected=(row for row in rows if counts[token(row['analysis_inputs'])]>1)
     elif reason=='Valeurs manquantes':selected=(row for row in rows if row['data'][column] is None)
@@ -88,4 +125,5 @@ def samples(engine,version_id,question_id,limit=20):
         rare={value['value'] for method in methods for group in method['groups'] for value in group.get('values',[])}
         selected=(row for row in rows if row['id'] in ids or (reason=='rare-frequency' and token(row['data'][column]) in rare))
     examples=[{'row_id':row['id'],'values':row['data'],'source_values':row['analysis_inputs'],'sources':row['sources']} for row in islice(selected,limit)]
-    return {'question_id':question_id,'rows':examples,'limit':limit,'anomaly_count':question['count']}
+    return {'question_id':question_id,'rows':examples,'limit':limit,'anomaly_count':question['count'],
+        'scope':'table-preview' if question.get('origin')=='manual' else 'anomaly'}

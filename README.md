@@ -274,6 +274,49 @@ fichiers originaux ; les anciens contrats v1 et décisions humaines ne sont pas
 appliqués au nouveau parcours.
 Le bouton **Journal** affiche la timeline de la version dans un panneau latéral.
 
+La confidentialité Silver propose `none` (conserver), `redact` (masquer par
+`NULL`), `hmac` (pseudonymiser) et `drop` (**Supprimer complètement la colonne**),
+avec justification obligatoire. `drop` retire la colonne avant conversion et des
+sorties Silver, y compris la quarantaine et les exports. Les dépendances doivent
+être résolues explicitement ; les sources Bronze et les anciennes versions ne
+sont pas effacées. Voir les [règles de confidentialité Silver](docs/ingestion-contracts.md#confidentialité-des-sorties-relationnelles-silver)
+pour le périmètre, la traçabilité et les limites d’identification restantes.
+
+Le contrat Silver réutilise les métadonnées des contrats Bronze et, lorsque
+l’analyse approfondie de l’étape 6 est à jour, propose une conversion Identité
+pour les colonnes sans incompatibilité observée sur un effectif non nul. Il
+prépare aussi la liste minimale des colonnes sources à comparer, sans décider
+du traitement des doublons. Les descriptions de table déjà rédigées en Bronze
+sont reprises. Les compteurs de NULL, valeurs distinctes et incompatibilités
+restent visibles dans le formulaire ; ils ne définissent pas automatiquement
+une clé, une contrainte NOT NULL, une confidentialité ou un seuil métier.
+Un contrat enregistré ou importé n’est jamais remplacé par ces propositions.
+**Préremplir les champs vides depuis Bronze** complète seulement les champs
+compatibles laissés vides et conserve les unités/conversions personnalisées.
+Une analyse périmée ou une colonne retirée par `drop` ne produit pas de
+proposition de conversion. La sauvegarde et la simulation restent explicites.
+
+La gestion du contrat Silver suit celle de Bronze : un contrat existant s’ouvre
+en consultation ; **Modifier le contrat** propose un correctif, une version
+mineure ou une version majeure avant d’activer l’édition. Le contrat relationnel
+reste global, avec un formulaire par table. **Sauvegarder le contrat Silver** est
+activé pour une création ou une modification, puis le formulaire repasse en
+consultation. L’onglet **Validation** contrôle le contrat sans lancer l’ingestion.
+Lorsqu’aucun contrat n’est encore lié à la version du modèle, la dernière recette
+de `_contracts/silver/` est chargée automatiquement, sans choix d’une ancienne
+version ; **Suivant** permet de l’utiliser sans la modifier. Le contrat utilisé
+est conservé dans `<version>/silver/contracts/`. Une version déjà liée conserve
+son instantané et un Silver créé reste figé. L’onglet d’analyse Bronze reste
+accessible avant la sauvegarde du contrat.
+
+À l’étape 6, l’onglet **Questions métier** de chaque table propose **Ajouter une
+question métier** : la colonne est facultative et le texte est limité à 4 000
+caractères. Une analyse à jour est requise. Ces questions sont conservées avec
+leurs réponses lors des relances, incluses dans les rapports finaux et les
+questionnaires JSON, Markdown et PDF remplissables. Leur suppression conserve
+une justification. Leur échantillon est un aperçu de la table, sans prétendre
+isoler des lignes anormales ni déduire un effectif concerné.
+
 Une nouvelle analyse approfondie Bronze remplace la précédente après réussite du
 calcul et publication. Les fichiers courants sont `bronze/artifacts/analyses/report.json`
 et `report.md` ; les rapports finaux sont actualisés dans `bronze/artifacts/final-reports/`.
@@ -727,3 +770,43 @@ Routes : `GET /api/models/{id}/export`,
 `POST /api/models/import/preview`, `POST /api/models/import` (multipart : `file`,
 `name`), `DELETE /api/models/{id}` et `DELETE /api/model-versions/{id}` (JSON :
 `confirmation`). Limites : 512 Mio compressés, 4 Gio décompressés, 20 000 entrées.
+
+## Préparation Gold
+
+Le palier Gold utilise le contrat global [gold.v1.schema.json](config/schema/gold.v1.schema.json)
+et les routes `/api/model-versions/{id}/gold/v1`. Le Silver doit être validé et
+son empreinte de contenu doit correspondre à son sceau final.
+
+Le parcours comporte six onglets : contrat, observations/features, labels et revue
+métier, partitions/contrôles de fuite, migration/chargement, rapports finaux.
+La cible et la disponibilité des mesures peuvent rester à définir pendant
+l’exploration. Elles doivent être explicites avant la publication. Les features
+emploient des fenêtres passées par entité, les dates de disponibilité et les
+segments déclarés ; aucune cible inconnue n’est remplacée par un négatif.
+Les négatifs exigent une couverture documentée. Les labels non mûrs et censurés
+restent conservés hors des partitions supervisées. Les rapprochements à revoir
+doivent être confirmés ou exclus avec justification.
+
+Après simulation, l’utilisateur relit la migration et approuve l’ingestion dans
+`"<version>-gold"`. Les exécutions sont durables et rejouables ; les erreurs
+d’insertion sont conservées dans `_ingestion_errors`. Les contrôles vérifient le
+schéma, les données, les registres de labels/filiation/partitions/exclusions,
+les empreintes Parquet et les références Git/DVC avant `Valider Gold`.
+Cette validation ouvre le statut `training`. Les politiques d’imputation,
+d’encodage et de mise à l’échelle sont seulement déclarées : aucun `fit`, modèle
+ni SMOTE n’est exécuté dans le Gold canonique.
+
+Les livrables sont archivés dans
+`datas/ingestion/<modèle>/<version>/gold/artifacts/<run_id>/` : Parquet, fiche
+dataset Markdown, manifeste, partitions, labels, exclusions et publication.
+Le dépôt Git de données et le cache DVC sont séparés du dépôt de l’application,
+dans `datas/dvc-store/repository/`, avec une réserve locale persistante dans
+`datas/dvc-store/reserve/`. Les commits/tags automatiques concernent uniquement
+ce dépôt de données. Le code de l’application n’est jamais commité par l’API.
+Ce répertoire est ignoré par Git et monté en écriture dans les deux variantes
+Compose ; il doit appartenir à l’UID/GID configuré pour l’API.
+
+Une perte de la réserve DVC ou un export altéré bloque la validation ; un échec
+de publication peut être repris sans réinsérer les lignes Gold déjà scellées.
+Une recette déjà ingérée reste figée et requiert une nouvelle version du modèle
+pour toute modification structurelle.

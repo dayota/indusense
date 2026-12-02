@@ -15,8 +15,9 @@ def export(document):
         'Les justifications des questions supprimées sont conservées en lecture seule.','',f'<!-- indusense-questions:{manifest} -->','']
     for index,question in enumerate(document['questions'],1):
         label='Justification de suppression (lecture seule)' if question.get('dismissed') else 'Réponse de l’équipe métier'
+        observations=f" · **Observations :** {question['count']}" if question['count'] is not None else ''
         lines.extend([f"## {index}. {question['table']} / {question['column']}",'',
-            f"**Motif :** {question['reason']} · **Observations :** {question['count']}",'',question['question'],'',f'### {label}','',
+            f"**Motif :** {question['reason']}{observations}",'',question['question'],'',f'### {label}','',
             f"<!-- indusense-answer:{question['id']} -->",question['answer'],f"<!-- /indusense-answer:{question['id']} -->",''])
     return '\n'.join(lines)+'\n'
 

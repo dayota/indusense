@@ -11,6 +11,8 @@
     "build": "nuxt build",
     "preview": "nuxt preview",
     "typecheck": "nuxt typecheck",
+    "test:prefill": "node --experimental-strip-types --test tests/silver-prefill.test.ts",
+    "test:contracts": "node --experimental-strip-types --test tests/contract-versions.test.ts",
     "test:documentation": "node --experimental-strip-types --test tests/project-documents.test.ts tests/project-markdown.test.ts",
     "test:warehouse": "node --experimental-strip-types --test tests/warehouse-cycle.test.ts tests/monitor-layout.test.ts",
     "postinstall": "nuxt prepare"

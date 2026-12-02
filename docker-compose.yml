@@ -68,6 +68,7 @@ services:
       - ./config:/workspace/config:ro
       - ./datas:/workspace/datas:ro
       - ./datas/ingestion:/workspace/datas/ingestion
+      - ./datas/dvc-store:/workspace/datas/dvc-store
       - ./artifacts:/workspace/artifacts
     networks: [default, proxy]
     labels:
